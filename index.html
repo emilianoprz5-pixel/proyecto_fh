@@ -293,8 +293,12 @@ function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api 
       .forEach(([n, z]) => { m.createPane(n).style.zIndex = z; });
     L.control.zoom({ position: "bottomright" }).addTo(m);
     L.control.scale({ imperial: false }).addTo(m);
-    const oscuro = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { attribution: "© OpenStreetMap, © CARTO", maxZoom: 20 }).addTo(m);
-    const claro = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", { attribution: "© OpenStreetMap, © CARTO", maxZoom: 20 });
+    // Fondos grises de Esri (no requieren clave): una capa de base y otra de rótulos.
+    const esri = tono => L.layerGroup(["Base", "Reference"].map(parte => L.tileLayer(
+      `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${tono}_Gray_${parte}/MapServer/tile/{z}/{y}/{x}`,
+      { attribution: "Esri", maxNativeZoom: 16, maxZoom: 20 })));
+    const oscuro = esri("Dark").addTo(m);
+    const claro = esri("Light");
     L.control.layers({
       "Mapa oscuro": oscuro,
       "Mapa claro": claro,
