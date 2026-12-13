@@ -14,11 +14,21 @@
 <script src="https://unpkg.com/@babel/standalone@7.25.9/babel.min.js"></script>
 <style>
   html,body,#root{height:100%;margin:0}
-  .leaflet-container{font:inherit;background:#e8edf2}
+  :root{color-scheme:dark}
+  .leaflet-container{font:inherit;background:#0f1030}
+  .leaflet-bar a,.leaflet-control-layers,.leaflet-tooltip,.leaflet-control-scale-line{background:#1a1b45 !important;color:#e2e5ff !important;border-color:#33356e !important;text-shadow:none !important}
+  .leaflet-tooltip-left:before{border-left-color:#33356e}
+  .leaflet-tooltip-right:before{border-right-color:#33356e}
+  .leaflet-control-attribution{background:rgba(15,16,48,.8) !important;color:#9aa0d0 !important}
+  .leaflet-control-attribution a{color:#8fb0ff !important}
+  .leaflet-control-layers-toggle{filter:invert(1)}
+  .leaflet-control-layers-toggle{background-color:#e5e2b5 !important}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#33356e;border-radius:8px}
   .midiendo, .midiendo .leaflet-interactive{cursor:crosshair !important}
 </style>
 </head>
-<body class="bg-slate-100 text-slate-800">
+<body class="bg-[#0f1030] text-[#e2e5ff]">
 <div id="root"><p style="padding:24px">Cargando visor…</p></div>
 
 <script type="text/babel" data-presets="react">
@@ -65,7 +75,7 @@ const CONFIG = {
   // Nombres de propiedades dentro de los GeoJSON
   geo: { expte: "EXPTE", nombre: "Nombre", area: "Área" },
 
-  coloresArea: { "I": "#16a34a", "II": "#d97706", "III": "#2563eb" },
+  coloresArea: { "I": "#0070ff", "II": "#72dfff", "III": "#beffe8" },
   vistaInicial: { centro: [-30.7, -60.9], zoom: 7 },
   autoActualizarMin: 5,   // 0 = desactivado
 };
@@ -221,10 +231,10 @@ const leerCSV = texto => {
 
 /* ===================== Mapa ===================== */
 function estilo(f, activo) {
-  const color = f.capa === "zona" ? (CONFIG.coloresArea[f.area] || "#64748b") : "#be123c";
-  if (activo) return { color: "#facc15", weight: 5, fillColor: color, fillOpacity: 0.65, opacity: 1 };
+  const color = f.capa === "zona" ? (CONFIG.coloresArea[f.area] || "#64748b") : "#ff4d8d";
+  if (activo) return { color: "#ffd60a", weight: 5, fillColor: color, fillOpacity: 0.65, opacity: 1 };
   return f.capa === "zona"
-    ? { color, weight: 1, fillColor: color, fillOpacity: 0.45, opacity: 1 }
+    ? { color, weight: 1, fillColor: color, fillOpacity: 0.75, opacity: 1 }
     : { color, weight: 2, fillColor: color, fillOpacity: 0.08, opacity: 1 };
 }
 
@@ -243,8 +253,10 @@ function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api 
       .forEach(([n, z]) => { m.createPane(n).style.zIndex = z; });
     L.control.zoom({ position: "bottomright" }).addTo(m);
     L.control.scale({ imperial: false }).addTo(m);
-    const claro = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", { attribution: "© OpenStreetMap, © CARTO", maxZoom: 20 }).addTo(m);
+    const oscuro = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { attribution: "© OpenStreetMap, © CARTO", maxZoom: 20 }).addTo(m);
+    const claro = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", { attribution: "© OpenStreetMap, © CARTO", maxZoom: 20 });
     L.control.layers({
+      "Mapa oscuro": oscuro,
       "Mapa claro": claro,
       "OpenStreetMap": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap", maxZoom: 19 }),
       "Satelital": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { attribution: "Esri World Imagery", maxZoom: 19 }),
@@ -269,15 +281,18 @@ function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api 
   function dibujarMedida() {
     const g = grupos.current.medicion, p = trazos.current;
     g.clearLayers();
-    const op = { pane: "medicion", color: "#0f172a", interactive: false };
+    const op = { pane: "medicion", color: "#ffd60a", interactive: false };
     if (p.length > 2) L.polygon(p, { ...op, weight: 2, dashArray: "6 4", fillOpacity: 0.12 }).addTo(g);
     else if (p.length > 1) L.polyline(p, { ...op, weight: 2, dashArray: "6 4" }).addTo(g);
-    p.forEach(x => L.circleMarker(x, { ...op, radius: 4, fillColor: "#fff", fillOpacity: 1 }).addTo(g));
+    p.forEach(x => L.circleMarker(x, { ...op, radius: 4, fillColor: "#14143a", fillOpacity: 1 }).addTo(g));
     const d = p.slice(1).reduce((s, x, i) => s + mapa.current.distance(p[i], x), 0);
     const a = p.length > 2 ? areaHa({ type: "Polygon", coordinates: [p.map(x => [x.lng, x.lat])] }) : 0;
     setMedida({ n: p.length, d, a });
   }
-  useEffect(() => { if (!midiendo) { trazos.current = []; dibujarMedida(); } }, [midiendo]);
+  useEffect(() => {
+    caja.current.classList.toggle("midiendo", midiendo);
+    if (!midiendo) { trazos.current = []; dibujarMedida(); }
+  }, [midiendo]);
 
   // Capas de referencia
   useEffect(() => {
@@ -288,8 +303,8 @@ function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api 
       L.geoJSON(refs[nombre], {
         pane: nombre,
         style: nombre === "departamentos"
-          ? { color: "#374151", weight: 1, fillOpacity: 0 }
-          : { color: "#0284c7", weight: 1, fillColor: "#2563eb", fillOpacity: 0.08 },
+          ? { color: "#8b93c7", weight: 1, fillOpacity: 0 }
+          : { color: "#38bdf8", weight: 1, fillColor: "#2563eb", fillOpacity: 0.08 },
         onEachFeature: (f, capa) => {
           const p = f.properties || {};
           const n = p.nam ?? p.Nombre ?? p.NOMBRE ?? p.nombre ?? p.Cuenca ?? p.CUENCA ?? Object.values(p)[0];
@@ -312,7 +327,7 @@ function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api 
           .bindTooltip(tip, { sticky: true }).on("click", click).addTo(g);
         // De lejos los predios no se ven: se marca cada proyecto con un punto.
         if (capa === "proyecto" && zoom < 12) {
-          L.circleMarker(poligono.getBounds().getCenter(), { pane: nombre, radius: activo ? 9 : 6, color: "#fff", weight: 2, fillColor: activo ? "#facc15" : "#be123c", fillOpacity: 1 })
+          L.circleMarker(poligono.getBounds().getCenter(), { pane: nombre, radius: activo ? 9 : 6, color: "#fff", weight: 2, fillColor: activo ? "#ffd60a" : "#ff4d8d", fillOpacity: 1 })
             .bindTooltip(tip).on("click", click).addTo(g);
         }
       }));
@@ -334,11 +349,11 @@ function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api 
 
   return (
     <div className="relative h-full w-full">
-      <div ref={caja} style={{ position: "absolute", inset: 0 }} className={midiendo ? "midiendo" : ""}></div>
+      <div ref={caja} style={{ position: "absolute", inset: 0 }}></div>
       {midiendo && (
-        <div className="absolute left-1/2 top-3 -translate-x-1/2 z-[1000] rounded-lg bg-white shadow px-3 py-2 text-sm text-center">
+        <div className="absolute left-1/2 top-3 -translate-x-1/2 z-[1000] rounded-lg bg-[#1a1b45] border border-[#33356e] shadow px-3 py-2 text-sm text-center">
           {medida.n === 0 ? "Hacé clic en el mapa para medir" : <>Distancia: <b>{medida.d < 1000 ? nf(medida.d, 0) + " m" : nf(medida.d / 1000) + " km"}</b>{medida.a > 0 && <> · Área: <b>{nf(medida.a)} ha</b></>}</>}
-          {medida.n > 0 && <button className="ml-3 text-sky-700 underline" onClick={() => { trazos.current = []; dibujarMedida(); }}>Borrar</button>}
+          {medida.n > 0 && <button className="ml-3 text-[#8fb0ff] underline" onClick={() => { trazos.current = []; dibujarMedida(); }}>Borrar</button>}
         </div>
       )}
     </div>
@@ -350,15 +365,15 @@ const ETIQUETAS = { fecha: "Fecha de emisión", solicitud: "Solicitud", estado: 
 
 function Dato({ t, v }) {
   if (vacio(v)) return null;
-  return <div className="py-1.5 border-b border-slate-100"><dt className="text-xs text-slate-500">{t}</dt><dd className="text-sm whitespace-pre-line break-words">{v}</dd></div>;
+  return <div className="py-1.5 border-b border-[#272960]"><dt className="text-xs text-[#9aa0d0]">{t}</dt><dd className="text-sm whitespace-pre-line break-words">{v}</dd></div>;
 }
 
 function Ficha({ e, onClose, onZoom }) {
   const haProy = e.proyectos.reduce((s, f) => s + f.ha, 0);
   const registros = [...e.registros].reverse();
   return (
-    <aside className="absolute right-0 top-0 bottom-0 z-[1100] w-full sm:w-96 bg-white shadow-2xl flex flex-col">
-      <div className="p-4 bg-slate-800 text-white flex gap-3">
+    <aside className="absolute right-0 top-0 bottom-0 z-[1100] w-full sm:w-96 bg-[#17183f] border-l border-[#33356e] shadow-2xl flex flex-col">
+      <div className="p-4 bg-[#20215a] text-white flex gap-3">
         <div className="flex-1 min-w-0">
           <p className="text-xs text-slate-300 break-all">{e.expte}</p>
           <h2 className="font-semibold leading-snug">{e.nombre}</h2>
@@ -367,15 +382,15 @@ function Ficha({ e, onClose, onZoom }) {
         <button onClick={onClose} aria-label="Cerrar ficha" className="self-start text-2xl leading-none">×</button>
       </div>
       <div className="p-4 overflow-auto flex-1">
-        <button disabled={!e.enMapa} onClick={onZoom} className="w-full rounded-md bg-sky-700 text-white py-2 text-sm font-medium disabled:bg-slate-300">
+        <button disabled={!e.enMapa} onClick={onZoom} className="w-full rounded-md bg-[#3b6cff] text-white py-2 text-sm font-medium disabled:bg-[#33356e]">
           {e.enMapa ? "Zoom al predio" : "Sin geometría en el mapa"}
         </button>
-        {e.sinPlanilla && <p className="mt-3 rounded-md bg-amber-50 border border-amber-200 p-2 text-sm">Este expediente está en el mapa pero no en la planilla.{e.sugerencia && <> ¿Será <b>{e.sugerencia}</b>?</>}</p>}
+        {e.sinPlanilla && <p className="mt-3 rounded-md bg-amber-500/10 border border-amber-500/40 p-2 text-sm">Este expediente está en el mapa pero no en la planilla.{e.sugerencia && <> ¿Será <b>{e.sugerencia}</b>?</>}</p>}
         {haProy > 0 && <Dato t="Superficie del polígono (calculada, aproximada)" v={nf(haProy) + " ha"} />}
         {e.zonas.length > 0 && (
           <div className="mt-3">
             <h3 className="text-sm font-semibold mb-1">Zonificación e inmuebles ({e.zonas.length})</h3>
-            <ul className="text-sm divide-y divide-slate-100 max-h-40 overflow-auto">
+            <ul className="text-sm divide-y divide-[#272960] max-h-40 overflow-auto">
               {e.zonas.map(f => (
                 <li key={f.id} className="flex items-center gap-2 py-1">
                   <span className="h-3 w-3 rounded-sm shrink-0" style={{ background: CONFIG.coloresArea[f.area] || "#64748b" }}></span>
@@ -388,7 +403,7 @@ function Ficha({ e, onClose, onZoom }) {
         )}
         {registros.map((r, i) => (
           <dl key={i} className="mt-4">
-            {registros.length > 1 && <p className="text-sm font-semibold text-sky-800">{i === 0 ? "Registro más reciente" : "Registro anterior"}</p>}
+            {registros.length > 1 && <p className="text-sm font-semibold text-[#8fb0ff]">{i === 0 ? "Registro más reciente" : "Registro anterior"}</p>}
             <Dato t="Proyecto" v={r.proyecto} />
             {Object.entries(ETIQUETAS).map(([k, t]) => <Dato key={k} t={t} v={r[k]} />)}
             {Object.entries(r.extras || {}).map(([k, v]) => <Dato key={k} t={k} v={v} />)}
@@ -501,26 +516,26 @@ function App() {
   const punto = { sheets: "bg-emerald-400", local: "bg-sky-400", demo: "bg-red-500", sinplanilla: "bg-amber-400", desactualizado: "bg-amber-400" }[estado.origen] || "bg-slate-400";
   const textoEstado = estado.cargando ? "Actualizando…" : { sheets: "Sincronizado con Google Sheets", local: "Usando archivos locales", demo: "DATOS SIMULADOS", sinplanilla: "Planilla sin conexión", desactualizado: "Sin conexión: datos anteriores" }[estado.origen];
   const boton = "rounded-md px-3 py-1.5 text-sm font-medium";
-  const campo = "w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm";
+  const campo = "w-full rounded-md border border-[#33356e] bg-[#1a1b45] placeholder-[#7d83b5] px-2 py-1.5 text-sm";
 
   return (
     <div className="h-full flex flex-col">
-      <header className="bg-slate-900 text-white px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <header className="bg-[#14143a] border-b border-[#272960] text-white px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-2">
         <h1 className="font-semibold mr-auto">{CONFIG.titulo}</h1>
         <span className="flex items-center gap-2 text-xs"><span className={"h-2 w-2 rounded-full " + punto}></span>{textoEstado}{estado.hora && " · " + estado.hora.toLocaleTimeString("es-AR")}</span>
-        <button onClick={cargar} disabled={estado.cargando} className={boton + " bg-sky-600 disabled:opacity-50"}>Actualizar datos</button>
+        <button onClick={cargar} disabled={estado.cargando} className={boton + " bg-[#3b6cff] disabled:opacity-50"}>Actualizar datos</button>
         <label className="cursor-pointer text-xs text-slate-300 underline">
           Cargar archivos locales
           <input type="file" multiple accept=".geojson,.json,.csv,.xlsx,.xls" onChange={archivosLocales} className="hidden" />
         </label>
       </header>
 
-      {estado.origen === "demo" && <p className="bg-red-600 text-white text-sm px-4 py-1">No se pudieron cargar tus fuentes. Lo que ves es un ejemplo ficticio.</p>}
-      {estado.avisos.length > 0 && <p className="bg-amber-100 text-amber-900 text-xs px-4 py-1">{estado.avisos.join(" ")}</p>}
+      {estado.origen === "demo" && <p className="bg-red-900/60 text-red-100 text-sm px-4 py-1">No se pudieron cargar tus fuentes. Lo que ves es un ejemplo ficticio.</p>}
+      {estado.avisos.length > 0 && <p className="bg-amber-500/15 text-amber-200 text-xs px-4 py-1">{estado.avisos.join(" ")}</p>}
 
       <div className="flex-1 flex min-h-0 relative">
         {panel && (
-          <nav className="w-64 shrink-0 bg-white border-r border-slate-200 p-3 space-y-3 overflow-auto max-md:absolute max-md:z-[1050] max-md:top-0 max-md:bottom-0 max-md:shadow-xl">
+          <nav className="w-64 shrink-0 bg-[#14143a] border-r border-[#272960] p-3 space-y-3 overflow-auto max-md:absolute max-md:z-[1050] max-md:top-0 max-md:bottom-0 max-md:shadow-xl">
             <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Expediente, proyecto, profesional, partida…" aria-label="Buscar" className={campo} />
             <select value={distrito} onChange={e => setDistrito(e.target.value)} className={campo} aria-label="Distrito">
               <option value="">Todos los distritos</option>
@@ -531,19 +546,19 @@ function App() {
               {tipos.map(t => <option key={t}>{t}</option>)}
             </select>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={soloMapa} onChange={e => setSoloMapa(e.target.checked)} />Solo con ubicación en el mapa</label>
-            <p className="text-xs text-slate-500">{visibles.length} expedientes · {visibles.filter(e => e.enMapa).length} en el mapa</p>
+            <p className="text-xs text-[#9aa0d0]">{visibles.length} expedientes · {visibles.filter(e => e.enMapa).length} en el mapa</p>
             {(q || distrito || tipo) && (
-              <ul className="divide-y divide-slate-100 border-t border-slate-100">
+              <ul className="divide-y divide-[#272960] border-t border-[#272960]">
                 {visibles.slice(0, 30).map(e => (
-                  <li key={e.clave}><button onClick={() => seleccionar(e.clave, true)} className="w-full text-left py-1.5 hover:bg-sky-50">
+                  <li key={e.clave}><button onClick={() => seleccionar(e.clave, true)} className="w-full text-left py-1.5 hover:bg-[#24266a]">
                     <span className="block text-sm">{e.nombre}</span>
-                    <span className="block text-xs text-slate-500">{e.expte}{!e.enMapa && " · sin mapa"}</span>
+                    <span className="block text-xs text-[#9aa0d0]">{e.expte}{!e.enMapa && " · sin mapa"}</span>
                   </button></li>
                 ))}
               </ul>
             )}
             {revisar.length > 0 && estado.origen !== "demo" && (
-              <details className="rounded-md bg-amber-50 border border-amber-200 p-2 text-xs">
+              <details className="rounded-md bg-amber-500/10 border border-amber-500/40 p-2 text-xs">
                 <summary className="cursor-pointer font-medium">Para revisar: {revisar.length} en el mapa sin fila en la planilla</summary>
                 <ul className="mt-2 space-y-1">
                   {revisar.map(e => (
@@ -556,37 +571,50 @@ function App() {
         )}
 
         <main className="flex-1 flex flex-col min-w-0">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 p-2">
+            {[
+              ["Expedientes", visibles.length, "#3b6cff"],
+              ["Con ubicación", visibles.filter(e => e.enMapa).length, "#22c99a"],
+              ["Polígonos de zonificación", visibles.reduce((n, e) => n + e.zonas.length, 0), "#ff9f2e"],
+              ["Superficie mapeada", nf(visibles.reduce((n, e) => n + e.proyectos.reduce((a, f) => a + f.ha, 0), 0), 0) + " ha", "#ff4d8d"],
+            ].map(([t, v, c]) => (
+              <div key={t} className="rounded-lg bg-[#17183f] border border-[#272960] px-3 py-1.5 border-l-4" style={{ borderLeftColor: c }}>
+                <p className="text-xs text-[#9aa0d0] truncate">{t}</p>
+                <p className="text-xl font-semibold" style={{ color: c }}>{v}</p>
+              </div>
+            ))}
+          </div>
           <div className="flex-1 min-h-0 relative">
             <Mapa visibles={visibles} capas={capas} refs={refs} seleccion={sel} foco={foco} midiendo={midiendo} onSelect={seleccionar} api={api} />
 
             <div className="absolute left-3 top-3 z-[1000] flex flex-col gap-2 items-start">
               <div className="flex flex-wrap gap-1">
-                <button onClick={() => setPanel(!panel)} className={boton + " bg-white shadow"}>{panel ? "Ocultar filtros" : "Filtros"}</button>
-                <button onClick={() => setMidiendo(!midiendo)} className={boton + " shadow " + (midiendo ? "bg-sky-700 text-white" : "bg-white")}>Medir</button>
-                <button onClick={() => api.current.inicio()} className={boton + " bg-white shadow"}>Vista provincial</button>
+                <button onClick={() => setPanel(!panel)} className={boton + " bg-[#1a1b45] border border-[#33356e] shadow"}>{panel ? "Ocultar filtros" : "Filtros"}</button>
+                <button onClick={() => setMidiendo(!midiendo)} className={boton + " shadow " + (midiendo ? "bg-[#3b6cff] text-white" : "bg-[#1a1b45] border border-[#33356e]")}>Medir</button>
+                <button onClick={() => api.current.inicio()} className={boton + " bg-[#1a1b45] border border-[#33356e] shadow"}>Vista provincial</button>
               </div>
-              <fieldset className="rounded-lg bg-white/95 shadow p-2 text-sm space-y-1">
+              <fieldset className="rounded-lg bg-[#1a1b45]/95 border border-[#33356e] shadow p-2 text-sm space-y-1">
                 {[["proyectos", "Proyectos"], ["inmuebles", "Inmuebles / zonificación"], ["departamentos", "Departamentos"], ["cuencas", "Cuencas"]].map(([k, t]) => (
                   <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={capas[k]} onChange={e => setCapas({ ...capas, [k]: e.target.checked })} />{t}</label>
                 ))}
-                {capas.inmuebles && <div className="flex gap-3 pt-1 border-t border-slate-200 text-xs">{Object.entries(CONFIG.coloresArea).map(([a, c]) => <span key={a} className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm" style={{ background: c }}></span>Área {a}</span>)}</div>}
+                {capas.inmuebles && <div className="flex gap-3 pt-1 border-t border-[#33356e] text-xs">{Object.entries(CONFIG.coloresArea).map(([a, c]) => <span key={a} className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm" style={{ background: c }}></span>Área {a}</span>)}</div>}
               </fieldset>
             </div>
             {elegido && <Ficha e={elegido} onClose={() => setSel(null)} onZoom={() => seleccionar(elegido.clave, true)} />}
           </div>
 
-          <section className="bg-white border-t border-slate-300">
+          <section className="bg-[#17183f] border-t border-[#272960]">
             <button onClick={() => setTabla(!tabla)} className="w-full text-left px-4 py-1.5 text-sm font-medium" aria-expanded={tabla}>{tabla ? "▾" : "▸"} Tabla de expedientes ({visibles.length})</button>
             {tabla && (
               <div className="h-52 overflow-auto">
                 <table className="w-full text-xs">
-                  <thead className="sticky top-0 bg-slate-100 text-left">
+                  <thead className="sticky top-0 bg-[#20215a] text-left text-[#b9beeb]">
                     <tr>{["Expediente", "Proyecto", "Distrito", "Solicitud", "Profesional", "Fecha", "Mapa"].map(h => <th key={h} className="px-3 py-1.5 font-semibold">{h}</th>)}</tr>
                   </thead>
                   <tbody>
                     {visibles.map(e => (
                       <tr key={e.clave} tabIndex={0} onClick={() => seleccionar(e.clave, true)} onKeyDown={ev => ev.key === "Enter" && seleccionar(e.clave, true)}
-                          className={"cursor-pointer border-t border-slate-100 " + (sel === e.clave ? "bg-yellow-100" : "hover:bg-sky-50")}>
+                          className={"cursor-pointer border-t border-[#272960] " + (sel === e.clave ? "bg-[#3b6cff]/40" : "hover:bg-[#24266a]")}>
                         <td className="px-3 py-1 whitespace-nowrap">{e.expte}</td>
                         <td className="px-3 py-1">{e.nombre}</td>
                         <td className="px-3 py-1">{e.distrito}</td>
