@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visor de factibilidades hídricas · Santa Fe</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.tailwindcss.com/3.4.16"></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.25.9/babel.min.js"></script>
+<style>
+  html,body,#root{height:100%;margin:0}
+  .leaflet-container{font:inherit;background:#e8edf2}
+  .midiendo, .midiendo .leaflet-interactive{cursor:crosshair !important}
+</style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+<div id="root"><p style="padding:24px">Cargando visor…</p></div>
+
+<script type="text/babel" data-presets="react">
+/* =====================================================================
+   CONFIG  —  LO ÚNICO QUE NECESITÁS TOCAR
+   ===================================================================== */
+const CONFIG = {
+  titulo: "Factibilidades hídricas · Provincia de Santa Fe",
+
+  urls: {
+    // Google Sheets: Archivo > Compartir > Publicar en la web > CSV. Pegá el link acá.
+    planilla: "https://docs.google.com/spreadsheets/d/e/2PACX-1vQjyIJbknckVpv4rO-NBGe-yd0yubONcWzO3lpCjDjVTFE8FfMFs3TqN2M8xs7voztZt8FyqOx2EyA2/pub?gid=0&single=true&output=csv",
+    // Capas GeoJSON (EPSG:4326). Usá siempre el link "Raw" de GitHub.
+    proyectos:     "https://raw.githubusercontent.com/emilianoprz5-pixel/proyecto_fh/refs/heads/main/Proyectos_factibilidades_hidricas.geojson",
+    zonificacion:  "https://raw.githubusercontent.com/emilianoprz5-pixel/proyecto_fh/refs/heads/main/Zonificacion_por_ETAPA_1.geojson",
+    departamentos: "https://raw.githubusercontent.com/emilianoprz5-pixel/proyecto_fh/refs/heads/main/Departamentos_SF.geojson",
+    cuencas:       "https://raw.githubusercontent.com/emilianoprz5-pixel/proyecto_fh/refs/heads/main/Cuencas.geojson",
+  },
+
+  // COLUMNAS: a la izquierda el nombre interno, a la derecha los encabezados posibles.
+  // No importan mayúsculas, tildes ni saltos de línea; alcanza con el comienzo del encabezado.
+  // Las columnas nuevas que agregues aparecen solas en la ficha. Para que además
+  // se busquen, sumá su nombre interno en "buscarEn".
+  columnas: {
+    expte:        ["EXPTE", "Expediente"],
+    fecha:        ["Fecha emision"],
+    solicitud:    ["Solicitud"],
+    distrito:     ["Distrito"],
+    proyecto:     ["Tipo proyecto/Identificacion", "Proyecto"],
+    titular:      ["Propietario", "Titular"],
+    profesional:  ["Profesional interviniente"],
+    etapa736:     ["ETAPA s/Res 736"],
+    etapa439:     ["ETAPA s/Res 439"],
+    autorizacion: ["Requiere previa"],
+    observacion:  ["Observacion"],
+    // Todavía no existen en tu planilla; si las creás, se muestran automáticamente.
+    estado:       ["Estado"],
+    resolucion:   ["Resolucion N", "Nro Resolucion"],
+    superficie:   ["Superficie"],
+    partida:      ["Partida"],
+  },
+  buscarEn: ["expte","proyecto","profesional","partida","titular","distrito"],
+
+  // Nombres de propiedades dentro de los GeoJSON
+  geo: { expte: "EXPTE", nombre: "Nombre", area: "Área" },
+
+  coloresArea: { "I": "#16a34a", "II": "#d97706", "III": "#2563eb" },
+  vistaInicial: { centro: [-30.7, -60.9], zoom: 7 },
+  autoActualizarMin: 5,   // 0 = desactivado
+};
+
+/* ===================== Utilidades ===================== */
+const { useState, useEffect, useMemo, useRef } = React;
+const limpiar = v => String(v ?? "").replace(/\s+/g, " ").trim();
+const plano = v => limpiar(v).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const vacio = v => !limpiar(v) || limpiar(v) === "-";
+
+// Clave de cruce: tolera espacios, saltos de línea, puntos o "NULL" al final y ceros a la izquierda.
+function claveExpte(v) {
+  const s = String(v ?? "").toUpperCase().replace(/\s+/g, "");
+  let m = s.match(/EE-(\d{4})-(\d+)/);
+  if (m) return `EE-${m[1]}-${String(Number(m[2])).padStart(8, "0")}`;
+  m = s.match(/(\d{4,5})-(\d+)-(\d)/);
+  if (m) return `${m[1].padStart(5, "0")}-${m[2].padStart(7, "0")}-${m[3]}`;
+  return s;
+}
+
+// Distancia de edición (con transposiciones) para sugerir el expediente correcto ante errores de tipeo.
+function distancia(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i-1] === b[j-2] && a[i-2] === b[j-1]) d[i][j] = Math.min(d[i][j], d[i-2][j-2] + 1);
+  }
+  return d[a.length][b.length];
+}
+
+function tipoSolicitud(s) {
+  const t = plano(s);
+  if (!t) return "Sin dato";
+  if (t.includes("dictamen")) return "Dictamen Etapa I";
+  if (t.includes("certificado")) return "Certificado de factibilidad";
+  if (t.includes("aprob")) return "Aprobación HH / drenaje";
+  if (t.includes("zonificacion") || t.includes("11.730") || t.includes("11730")) return "Zonificación";
+  return "Otro";
+}
+
+function mapearFilas(filas) {
+  if (!filas.length) return [];
+  const encabezados = Object.keys(filas[0]);
+  const mapa = {};
+  for (const [interno, alias] of Object.entries(CONFIG.columnas)) {
+    mapa[interno] = encabezados.find(h => alias.some(a => plano(h) === plano(a)))
+                 || encabezados.find(h => alias.some(a => plano(h).startsWith(plano(a))));
+  }
+  const usados = new Set(Object.values(mapa));
+  return filas.map(f => {
+    const r = { extras: {} };
+    for (const k in mapa) r[k] = mapa[k] ? limpiar(f[mapa[k]]) : "";
+    for (const h of encabezados) if (!usados.has(h) && h && !vacio(f[h]) && plano(h) !== "nro") r.extras[limpiar(h)] = limpiar(f[h]);
+    r.clave = claveExpte(r.expte);
+    return r;
+  }).filter(r => r.clave);
+}
+
+const anillos = g => g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+function areaHa(g) {
+  if (!g) return 0;
+  const R = 6378137, rad = Math.PI / 180;
+  const anillo = c => Math.abs(c.reduce((s, p, i) => {
+    const q = c[(i + 1) % c.length];
+    return s + (q[0] - p[0]) * rad * (2 + Math.sin(p[1] * rad) + Math.sin(q[1] * rad));
+  }, 0) * R * R / 2);
+  return anillos(g).reduce((t, pol) => t + pol.reduce((s, c, i) => s + (i ? -anillo(c) : anillo(c)), 0), 0) / 10000;
+}
+const nf = (n, d = 2) => n.toLocaleString("es-AR", { maximumFractionDigits: d });
+
+function prepararCapa(gj, capa) {
+  return (gj?.features || []).filter(f => f && f.geometry).map((f, i) => {
+    const p = f.properties || {};
+    const nombre = limpiar(p[CONFIG.geo.nombre]);
+    return {
+      id: `${capa}-${i}`, capa, geometry: f.geometry, props: p, nombre,
+      clave: claveExpte(p[CONFIG.geo.expte]), expte: limpiar(p[CONFIG.geo.expte]),
+      area: limpiar(p[CONFIG.geo.area] ?? p["Area"]),
+      partida: (nombre.match(/\d{6}\/\d{4}/) || [""])[0],
+      ha: areaHa(f.geometry),
+    };
+  });
+}
+
+// Left join en memoria (1:N): una entrada por expediente con todos sus registros e inmuebles.
+function cruzar(registros, proyectos, zonas) {
+  const m = new Map();
+  const de = k => m.get(k) || m.set(k, { clave: k, registros: [], proyectos: [], zonas: [] }).get(k);
+  registros.forEach(r => de(r.clave).registros.push(r));
+  proyectos.forEach(f => de(f.clave || f.id).proyectos.push(f));
+  zonas.forEach(f => de(f.clave || f.id).zonas.push(f));
+  const conPlanilla = [...m.values()].filter(e => e.registros.length).map(e => e.clave);
+  for (const e of m.values()) {
+    const u = e.registros[e.registros.length - 1] || {};   // la última fila es la más reciente
+    const geo = [...e.proyectos, ...e.zonas];
+    e.ultimo = u;
+    e.expte = u.expte || geo[0]?.expte || "Sin expediente";
+    e.nombre = u.proyecto || geo[0]?.nombre || "Sin nombre";
+    e.distrito = u.distrito || "";
+    e.tipo = tipoSolicitud(u.solicitud);
+    e.enMapa = geo.length > 0;
+    e.sinPlanilla = registros.length > 0 && !e.registros.length;
+    if (e.sinPlanilla) {
+      const c = conPlanilla.map(k => [k, distancia(k, e.clave)]).sort((a, b) => a[1] - b[1])[0];
+      e.sugerencia = c && c[1] <= 2 ? c[0] : "";
+    }
+    e.texto = plano([
+      ...e.registros.flatMap(r => CONFIG.buscarEn.map(k => r[k])),
+      e.expte, e.clave, ...geo.flatMap(f => [f.nombre, f.partida]),
+    ].join(" | "));
+  }
+  return [...m.values()];
+}
+
+/* ===================== Datos de demostración ===================== */
+function demo() {
+  const lista = [
+    ["Rosario", -32.94, -60.72, "III"], ["Santa Fe", -31.62, -60.68, "II"], ["Funes", -32.92, -60.81, "III"],
+    ["Roldán", -32.90, -60.90, "III"], ["Sauce Viejo", -31.77, -60.84, "II"],
+  ];
+  const caja = (lat, lon, d) => ({ type: "Polygon", coordinates: [[[lon-d,lat-d],[lon+d,lat-d],[lon+d,lat+d],[lon-d,lat+d],[lon-d,lat-d]]] });
+  const registros = [], proyectos = [], zonas = [];
+  lista.forEach(([d, lat, lon, area], i) => {
+    const expte = `DEMO-${i + 1}`, nombre = `Loteo de ejemplo ${d}`;
+    registros.push({ clave: claveExpte(expte), expte, proyecto: nombre, distrito: d, solicitud: "Certificado (ejemplo)", titular: "Titular ficticio", profesional: "Profesional ficticio", observacion: "Registro simulado.", extras: {} });
+    proyectos.push({ type: "Feature", properties: { EXPTE: expte, Nombre: nombre }, geometry: caja(lat, lon, 0.012) });
+    zonas.push({ type: "Feature", properties: { EXPTE: expte, Nombre: nombre, "Área": area }, geometry: caja(lat, lon, 0.007) });
+  });
+  return { registros, proyectos: prepararCapa({ features: proyectos }, "proyecto"), zonas: prepararCapa({ features: zonas }, "zona") };
+}
+
+/* ===================== Carga ===================== */
+const sinCache = u => u + (u.includes("?") ? "&" : "?") + "_=" + Date.now();
+async function bajar(url, tipo) {
+  const r = await fetch(sinCache(url), { cache: "no-store" });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return tipo === "json" ? r.json() : r.text();
+}
+async function bajarPlanilla(url) {
+  try { return leerCSV(await bajar(url, "texto")); }
+  catch (e) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return leerCSV(await r.text());
+  }
+}
+const leerCSV = texto => {
+  if (/^\s*</.test(texto)) throw new Error("La URL no devolvió un CSV");
+  return mapearFilas(Papa.parse(texto, { header: true, skipEmptyLines: true }).data);
+};
+
+/* ===================== Mapa ===================== */
+function estilo(f, activo) {
+  const color = f.capa === "zona" ? (CONFIG.coloresArea[f.area] || "#64748b") : "#be123c";
+  if (activo) return { color: "#facc15", weight: 5, fillColor: color, fillOpacity: 0.65, opacity: 1 };
+  return f.capa === "zona"
+    ? { color, weight: 1, fillColor: color, fillOpacity: 0.45, opacity: 1 }
+    : { color, weight: 2, fillColor: color, fillOpacity: 0.08, opacity: 1 };
+}
+
+function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api }) {
+  const caja = useRef(), mapa = useRef(), grupos = useRef({}), trazos = useRef([]), medir = useRef(false), elegir = useRef(onSelect);
+  const [zoom, setZoom] = useState(CONFIG.vistaInicial.zoom);
+  const [medida, setMedida] = useState({ n: 0, d: 0, a: 0 });
+  elegir.current = onSelect;
+  medir.current = midiendo;
+
+  useEffect(() => {
+    const m = L.map(caja.current, { zoomControl: false, doubleClickZoom: true }).setView(CONFIG.vistaInicial.centro, CONFIG.vistaInicial.zoom);
+    mapa.current = m;
+    // Jerarquía (z-index): referencia territorial siempre por debajo de lo interactivo.
+    [["cuencas", 340], ["departamentos", 350], ["proyectos", 410], ["inmuebles", 420], ["medicion", 450]]
+      .forEach(([n, z]) => { m.createPane(n).style.zIndex = z; });
+    L.control.zoom({ position: "bottomright" }).addTo(m);
+    L.control.scale({ imperial: false }).addTo(m);
+    const claro = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", { attribution: "© OpenStreetMap, © CARTO", maxZoom: 20 }).addTo(m);
+    L.control.layers({
+      "Mapa claro": claro,
+      "OpenStreetMap": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap", maxZoom: 19 }),
+      "Satelital": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { attribution: "Esri World Imagery", maxZoom: 19 }),
+    }, null, { position: "topright", collapsed: true }).addTo(m);
+    ["cuencas", "departamentos", "proyectos", "inmuebles", "medicion"].forEach(n => { grupos.current[n] = L.layerGroup(); });
+    grupos.current.medicion.addTo(m);
+    m.on("zoomend", () => setZoom(m.getZoom()));
+    m.on("click", e => { if (medir.current) { trazos.current.push(e.latlng); dibujarMedida(); } });
+    api.current = {
+      inicio: () => m.flyTo(CONFIG.vistaInicial.centro, CONFIG.vistaInicial.zoom, { duration: 0.8 }),
+      enfocar: feats => {
+        if (!feats.length) return;
+        const b = L.featureGroup(feats.map(f => L.geoJSON(f.geometry))).getBounds();
+        if (b.isValid()) m.flyToBounds(b, { padding: [60, 60], maxZoom: 16, duration: 1 });
+      },
+    };
+    const ro = new ResizeObserver(() => m.invalidateSize());
+    ro.observe(caja.current);
+    return () => { ro.disconnect(); m.remove(); };
+  }, []);
+
+  function dibujarMedida() {
+    const g = grupos.current.medicion, p = trazos.current;
+    g.clearLayers();
+    const op = { pane: "medicion", color: "#0f172a", interactive: false };
+    if (p.length > 2) L.polygon(p, { ...op, weight: 2, dashArray: "6 4", fillOpacity: 0.12 }).addTo(g);
+    else if (p.length > 1) L.polyline(p, { ...op, weight: 2, dashArray: "6 4" }).addTo(g);
+    p.forEach(x => L.circleMarker(x, { ...op, radius: 4, fillColor: "#fff", fillOpacity: 1 }).addTo(g));
+    const d = p.slice(1).reduce((s, x, i) => s + mapa.current.distance(p[i], x), 0);
+    const a = p.length > 2 ? areaHa({ type: "Polygon", coordinates: [p.map(x => [x.lng, x.lat])] }) : 0;
+    setMedida({ n: p.length, d, a });
+  }
+  useEffect(() => { if (!midiendo) { trazos.current = []; dibujarMedida(); } }, [midiendo]);
+
+  // Capas de referencia
+  useEffect(() => {
+    for (const nombre of ["departamentos", "cuencas"]) {
+      const g = grupos.current[nombre];
+      g.clearLayers();
+      if (!refs[nombre]) continue;
+      L.geoJSON(refs[nombre], {
+        pane: nombre,
+        style: nombre === "departamentos"
+          ? { color: "#374151", weight: 1, fillOpacity: 0 }
+          : { color: "#0284c7", weight: 1, fillColor: "#2563eb", fillOpacity: 0.08 },
+        onEachFeature: (f, capa) => {
+          const p = f.properties || {};
+          const n = p.nam ?? p.Nombre ?? p.NOMBRE ?? p.nombre ?? p.Cuenca ?? p.CUENCA ?? Object.values(p)[0];
+          if (n != null) capa.bindTooltip(esc(n), { sticky: true });
+        },
+      }).addTo(g);
+    }
+  }, [refs]);
+
+  // Proyectos e inmuebles
+  useEffect(() => {
+    for (const [nombre, capa] of [["proyectos", "proyecto"], ["inmuebles", "zona"]]) {
+      const g = grupos.current[nombre];
+      g.clearLayers();
+      visibles.forEach(e => (capa === "zona" ? e.zonas : e.proyectos).forEach(f => {
+        const activo = seleccion === e.clave;
+        const tip = `<b>${esc(f.nombre || e.nombre)}</b><br>${esc(e.expte)}${f.area ? "<br>Área " + esc(f.area) : ""}`;
+        const click = () => { if (!medir.current) elegir.current(e.clave, false); };
+        const poligono = L.geoJSON(f.geometry, { pane: nombre, style: estilo(f, activo) })
+          .bindTooltip(tip, { sticky: true }).on("click", click).addTo(g);
+        // De lejos los predios no se ven: se marca cada proyecto con un punto.
+        if (capa === "proyecto" && zoom < 12) {
+          L.circleMarker(poligono.getBounds().getCenter(), { pane: nombre, radius: activo ? 9 : 6, color: "#fff", weight: 2, fillColor: activo ? "#facc15" : "#be123c", fillOpacity: 1 })
+            .bindTooltip(tip).on("click", click).addTo(g);
+        }
+      }));
+    }
+  }, [visibles, seleccion, zoom]);
+
+  useEffect(() => {
+    for (const [n, ver] of Object.entries(capas)) {
+      const g = grupos.current[n];
+      ver ? g.addTo(mapa.current) : g.remove();
+    }
+  }, [capas]);
+
+  useEffect(() => {
+    if (!foco) return;
+    const e = visibles.find(x => x.clave === foco.clave);
+    if (e) api.current.enfocar([...e.proyectos, ...e.zonas]);
+  }, [foco]);
+
+  return (
+    <div className="relative h-full w-full">
+      <div ref={caja} style={{ position: "absolute", inset: 0 }} className={midiendo ? "midiendo" : ""}></div>
+      {midiendo && (
+        <div className="absolute left-1/2 top-3 -translate-x-1/2 z-[1000] rounded-lg bg-white shadow px-3 py-2 text-sm text-center">
+          {medida.n === 0 ? "Hacé clic en el mapa para medir" : <>Distancia: <b>{medida.d < 1000 ? nf(medida.d, 0) + " m" : nf(medida.d / 1000) + " km"}</b>{medida.a > 0 && <> · Área: <b>{nf(medida.a)} ha</b></>}</>}
+          {medida.n > 0 && <button className="ml-3 text-sky-700 underline" onClick={() => { trazos.current = []; dibujarMedida(); }}>Borrar</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ===================== Ficha técnica ===================== */
+const ETIQUETAS = { fecha: "Fecha de emisión", solicitud: "Solicitud", estado: "Estado", resolucion: "Resolución", etapa736: "Etapa s/Res. 736/16", etapa439: "Etapa s/Res. 439/26", distrito: "Distrito", titular: "Titular", profesional: "Profesional interviniente", superficie: "Superficie (planilla)", partida: "Partida inmobiliaria", autorizacion: "Requiere autorización previa", observacion: "Observaciones" };
+
+function Dato({ t, v }) {
+  if (vacio(v)) return null;
+  return <div className="py-1.5 border-b border-slate-100"><dt className="text-xs text-slate-500">{t}</dt><dd className="text-sm whitespace-pre-line break-words">{v}</dd></div>;
+}
+
+function Ficha({ e, onClose, onZoom }) {
+  const haProy = e.proyectos.reduce((s, f) => s + f.ha, 0);
+  const registros = [...e.registros].reverse();
+  return (
+    <aside className="absolute right-0 top-0 bottom-0 z-[1100] w-full sm:w-96 bg-white shadow-2xl flex flex-col">
+      <div className="p-4 bg-slate-800 text-white flex gap-3">
+        <div className="flex-1 min-w-0">
+          <p className="text-xs text-slate-300 break-all">{e.expte}</p>
+          <h2 className="font-semibold leading-snug">{e.nombre}</h2>
+          <p className="text-xs text-slate-300">{[e.distrito, e.tipo].filter(Boolean).join(" · ")}</p>
+        </div>
+        <button onClick={onClose} aria-label="Cerrar ficha" className="self-start text-2xl leading-none">×</button>
+      </div>
+      <div className="p-4 overflow-auto flex-1">
+        <button disabled={!e.enMapa} onClick={onZoom} className="w-full rounded-md bg-sky-700 text-white py-2 text-sm font-medium disabled:bg-slate-300">
+          {e.enMapa ? "Zoom al predio" : "Sin geometría en el mapa"}
+        </button>
+        {e.sinPlanilla && <p className="mt-3 rounded-md bg-amber-50 border border-amber-200 p-2 text-sm">Este expediente está en el mapa pero no en la planilla.{e.sugerencia && <> ¿Será <b>{e.sugerencia}</b>?</>}</p>}
+        {haProy > 0 && <Dato t="Superficie del polígono (calculada, aproximada)" v={nf(haProy) + " ha"} />}
+        {e.zonas.length > 0 && (
+          <div className="mt-3">
+            <h3 className="text-sm font-semibold mb-1">Zonificación e inmuebles ({e.zonas.length})</h3>
+            <ul className="text-sm divide-y divide-slate-100 max-h-40 overflow-auto">
+              {e.zonas.map(f => (
+                <li key={f.id} className="flex items-center gap-2 py-1">
+                  <span className="h-3 w-3 rounded-sm shrink-0" style={{ background: CONFIG.coloresArea[f.area] || "#64748b" }}></span>
+                  <span className="flex-1 truncate">{f.nombre}</span>
+                  <span className="whitespace-nowrap">Área {f.area || "s/d"} · {nf(f.ha)} ha</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {registros.map((r, i) => (
+          <dl key={i} className="mt-4">
+            {registros.length > 1 && <p className="text-sm font-semibold text-sky-800">{i === 0 ? "Registro más reciente" : "Registro anterior"}</p>}
+            <Dato t="Proyecto" v={r.proyecto} />
+            {Object.entries(ETIQUETAS).map(([k, t]) => <Dato key={k} t={t} v={r[k]} />)}
+            {Object.entries(r.extras || {}).map(([k, v]) => <Dato key={k} t={k} v={v} />)}
+          </dl>
+        ))}
+      </div>
+    </aside>
+  );
+}
+
+/* ===================== Aplicación ===================== */
+function App() {
+  const [datos, setDatos] = useState({ registros: [], proyectos: [], zonas: [] });
+  const [refs, setRefs] = useState({});
+  const [estado, setEstado] = useState({ cargando: true, origen: "", hora: null, avisos: [] });
+  const [q, setQ] = useState(""), [distrito, setDistrito] = useState(""), [tipo, setTipo] = useState(""), [soloMapa, setSoloMapa] = useState(false);
+  const [capas, setCapas] = useState({ proyectos: true, inmuebles: true, departamentos: true, cuencas: false });
+  const [sel, setSel] = useState(null), [foco, setFoco] = useState(null);
+  const [midiendo, setMidiendo] = useState(false), [tabla, setTabla] = useState(true), [panel, setPanel] = useState(window.innerWidth >= 768);
+  const api = useRef({}), hayReales = useRef(false), ocupado = useRef(false), local = useRef(false);
+
+  async function cargar() {
+    if (ocupado.current) return;
+    ocupado.current = true;
+    local.current = false;
+    setEstado(s => ({ ...s, cargando: true }));
+    const u = CONFIG.urls;
+    const [csv, pro, zon] = await Promise.allSettled([
+      bajarPlanilla(u.planilla), bajar(u.proyectos, "json"), bajar(u.zonificacion, "json"),
+    ]);
+    const avisos = [];
+    [["Planilla", csv], ["Capa de proyectos", pro], ["Capa de zonificación", zon]].forEach(([n, r]) => {
+      if (r.status === "rejected") avisos.push(`${n}: no se pudo cargar (${r.reason.message}).`);
+    });
+    const algo = [csv, pro, zon].some(r => r.status === "fulfilled");
+    if (algo) {
+      // Lo que falle conserva la última versión real; nunca se mezcla con datos de ejemplo.
+      const previos = hayReales.current;
+      const tomar = (r, ant, f) => r.status === "fulfilled" ? f(r.value) : previos ? ant : [];
+      setDatos(prev => ({
+        registros: tomar(csv, prev.registros, v => v),
+        proyectos: tomar(pro, prev.proyectos, v => prepararCapa(v, "proyecto")),
+        zonas: tomar(zon, prev.zonas, v => prepararCapa(v, "zona")),
+      }));
+      hayReales.current = true;
+      setEstado({ cargando: false, origen: csv.status === "fulfilled" ? "sheets" : "sinplanilla", hora: new Date(), avisos });
+    } else if (hayReales.current) {
+      setEstado(s => ({ ...s, cargando: false, origen: "desactualizado", avisos }));
+    } else {
+      setDatos(demo());
+      setEstado({ cargando: false, origen: "demo", hora: new Date(), avisos });
+    }
+    for (const n of ["departamentos", "cuencas"]) {
+      bajar(u[n], "json").then(gj => setRefs(r => ({ ...r, [n]: gj })))
+        .catch(err => setEstado(s => ({ ...s, avisos: [...s.avisos, `Capa de ${n}: no se pudo cargar (${err.message}).`] })));
+    }
+    ocupado.current = false;
+  }
+
+  useEffect(() => {
+    cargar();
+    if (!CONFIG.autoActualizarMin) return;
+    const t = setInterval(() => { if (!local.current) cargar(); }, CONFIG.autoActualizarMin * 60000);
+    return () => clearInterval(t);
+  }, []);
+
+  async function archivosLocales(ev) {
+    for (const file of [...ev.target.files]) {
+      try {
+        const n = plano(file.name);
+        if (n.endsWith(".csv") || n.endsWith(".xlsx") || n.endsWith(".xls")) {
+          let filas;
+          if (n.endsWith(".csv")) filas = leerCSV(await file.text());
+          else {
+            const wb = XLSX.read(await file.arrayBuffer());
+            filas = mapearFilas(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false }));
+          }
+          setDatos(d => ({ ...d, registros: filas }));
+        } else {
+          const gj = JSON.parse(await file.text());
+          if (n.includes("depart")) setRefs(r => ({ ...r, departamentos: gj }));
+          else if (n.includes("cuenca")) setRefs(r => ({ ...r, cuencas: gj }));
+          else if (n.includes("zonif") || n.includes("inmueble")) setDatos(d => ({ ...d, zonas: prepararCapa(gj, "zona") }));
+          else setDatos(d => ({ ...d, proyectos: prepararCapa(gj, "proyecto") }));
+        }
+        local.current = true;
+        setEstado(s => ({ ...s, origen: "local", hora: new Date() }));
+      } catch (err) {
+        setEstado(s => ({ ...s, avisos: [...s.avisos, `${file.name}: ${err.message}`] }));
+      }
+    }
+    ev.target.value = "";
+  }
+
+  const expedientes = useMemo(() => cruzar(datos.registros, datos.proyectos, datos.zonas), [datos]);
+  const visibles = useMemo(() => {
+    const t = plano(q);
+    return expedientes.filter(e => (!t || e.texto.includes(t)) && (!distrito || plano(e.distrito) === plano(distrito)) && (!tipo || e.tipo === tipo) && (!soloMapa || e.enMapa));
+  }, [expedientes, q, distrito, tipo, soloMapa]);
+  const distritos = useMemo(() => [...new Map(expedientes.filter(e => e.distrito).map(e => [plano(e.distrito), e.distrito])).values()].sort((a, b) => a.localeCompare(b, "es")), [expedientes]);
+  const tipos = useMemo(() => [...new Set(expedientes.map(e => e.tipo))].sort(), [expedientes]);
+  const revisar = expedientes.filter(e => e.sinPlanilla);
+  const elegido = expedientes.find(e => e.clave === sel);
+
+  function seleccionar(clave, zoom) {
+    setSel(clave);
+    if (zoom) { setMidiendo(false); setFoco({ clave, t: Date.now() }); }
+  }
+
+  const punto = { sheets: "bg-emerald-400", local: "bg-sky-400", demo: "bg-red-500", sinplanilla: "bg-amber-400", desactualizado: "bg-amber-400" }[estado.origen] || "bg-slate-400";
+  const textoEstado = estado.cargando ? "Actualizando…" : { sheets: "Sincronizado con Google Sheets", local: "Usando archivos locales", demo: "DATOS SIMULADOS", sinplanilla: "Planilla sin conexión", desactualizado: "Sin conexión: datos anteriores" }[estado.origen];
+  const boton = "rounded-md px-3 py-1.5 text-sm font-medium";
+  const campo = "w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm";
+
+  return (
+    <div className="h-full flex flex-col">
+      <header className="bg-slate-900 text-white px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h1 className="font-semibold mr-auto">{CONFIG.titulo}</h1>
+        <span className="flex items-center gap-2 text-xs"><span className={"h-2 w-2 rounded-full " + punto}></span>{textoEstado}{estado.hora && " · " + estado.hora.toLocaleTimeString("es-AR")}</span>
+        <button onClick={cargar} disabled={estado.cargando} className={boton + " bg-sky-600 disabled:opacity-50"}>Actualizar datos</button>
+        <label className="cursor-pointer text-xs text-slate-300 underline">
+          Cargar archivos locales
+          <input type="file" multiple accept=".geojson,.json,.csv,.xlsx,.xls" onChange={archivosLocales} className="hidden" />
+        </label>
+      </header>
+
+      {estado.origen === "demo" && <p className="bg-red-600 text-white text-sm px-4 py-1">No se pudieron cargar tus fuentes. Lo que ves es un ejemplo ficticio.</p>}
+      {estado.avisos.length > 0 && <p className="bg-amber-100 text-amber-900 text-xs px-4 py-1">{estado.avisos.join(" ")}</p>}
+
+      <div className="flex-1 flex min-h-0 relative">
+        {panel && (
+          <nav className="w-64 shrink-0 bg-white border-r border-slate-200 p-3 space-y-3 overflow-auto max-md:absolute max-md:z-[1050] max-md:top-0 max-md:bottom-0 max-md:shadow-xl">
+            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Expediente, proyecto, profesional, partida…" aria-label="Buscar" className={campo} />
+            <select value={distrito} onChange={e => setDistrito(e.target.value)} className={campo} aria-label="Distrito">
+              <option value="">Todos los distritos</option>
+              {distritos.map(d => <option key={d}>{d}</option>)}
+            </select>
+            <select value={tipo} onChange={e => setTipo(e.target.value)} className={campo} aria-label="Tipo de solicitud">
+              <option value="">Todas las solicitudes</option>
+              {tipos.map(t => <option key={t}>{t}</option>)}
+            </select>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={soloMapa} onChange={e => setSoloMapa(e.target.checked)} />Solo con ubicación en el mapa</label>
+            <p className="text-xs text-slate-500">{visibles.length} expedientes · {visibles.filter(e => e.enMapa).length} en el mapa</p>
+            {(q || distrito || tipo) && (
+              <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                {visibles.slice(0, 30).map(e => (
+                  <li key={e.clave}><button onClick={() => seleccionar(e.clave, true)} className="w-full text-left py-1.5 hover:bg-sky-50">
+                    <span className="block text-sm">{e.nombre}</span>
+                    <span className="block text-xs text-slate-500">{e.expte}{!e.enMapa && " · sin mapa"}</span>
+                  </button></li>
+                ))}
+              </ul>
+            )}
+            {revisar.length > 0 && estado.origen !== "demo" && (
+              <details className="rounded-md bg-amber-50 border border-amber-200 p-2 text-xs">
+                <summary className="cursor-pointer font-medium">Para revisar: {revisar.length} en el mapa sin fila en la planilla</summary>
+                <ul className="mt-2 space-y-1">
+                  {revisar.map(e => (
+                    <li key={e.clave}><button className="text-left underline" onClick={() => seleccionar(e.clave, true)}>{e.nombre}: {e.expte}</button>{e.sugerencia && <span> (¿{e.sugerencia}?)</span>}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </nav>
+        )}
+
+        <main className="flex-1 flex flex-col min-w-0">
+          <div className="flex-1 min-h-0 relative">
+            <Mapa visibles={visibles} capas={capas} refs={refs} seleccion={sel} foco={foco} midiendo={midiendo} onSelect={seleccionar} api={api} />
+
+            <div className="absolute left-3 top-3 z-[1000] flex flex-col gap-2 items-start">
+              <div className="flex flex-wrap gap-1">
+                <button onClick={() => setPanel(!panel)} className={boton + " bg-white shadow"}>{panel ? "Ocultar filtros" : "Filtros"}</button>
+                <button onClick={() => setMidiendo(!midiendo)} className={boton + " shadow " + (midiendo ? "bg-sky-700 text-white" : "bg-white")}>Medir</button>
+                <button onClick={() => api.current.inicio()} className={boton + " bg-white shadow"}>Vista provincial</button>
+              </div>
+              <fieldset className="rounded-lg bg-white/95 shadow p-2 text-sm space-y-1">
+                {[["proyectos", "Proyectos"], ["inmuebles", "Inmuebles / zonificación"], ["departamentos", "Departamentos"], ["cuencas", "Cuencas"]].map(([k, t]) => (
+                  <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={capas[k]} onChange={e => setCapas({ ...capas, [k]: e.target.checked })} />{t}</label>
+                ))}
+                {capas.inmuebles && <div className="flex gap-3 pt-1 border-t border-slate-200 text-xs">{Object.entries(CONFIG.coloresArea).map(([a, c]) => <span key={a} className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm" style={{ background: c }}></span>Área {a}</span>)}</div>}
+              </fieldset>
+            </div>
+            {elegido && <Ficha e={elegido} onClose={() => setSel(null)} onZoom={() => seleccionar(elegido.clave, true)} />}
+          </div>
+
+          <section className="bg-white border-t border-slate-300">
+            <button onClick={() => setTabla(!tabla)} className="w-full text-left px-4 py-1.5 text-sm font-medium" aria-expanded={tabla}>{tabla ? "▾" : "▸"} Tabla de expedientes ({visibles.length})</button>
+            {tabla && (
+              <div className="h-52 overflow-auto">
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-slate-100 text-left">
+                    <tr>{["Expediente", "Proyecto", "Distrito", "Solicitud", "Profesional", "Fecha", "Mapa"].map(h => <th key={h} className="px-3 py-1.5 font-semibold">{h}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {visibles.map(e => (
+                      <tr key={e.clave} tabIndex={0} onClick={() => seleccionar(e.clave, true)} onKeyDown={ev => ev.key === "Enter" && seleccionar(e.clave, true)}
+                          className={"cursor-pointer border-t border-slate-100 " + (sel === e.clave ? "bg-yellow-100" : "hover:bg-sky-50")}>
+                        <td className="px-3 py-1 whitespace-nowrap">{e.expte}</td>
+                        <td className="px-3 py-1">{e.nombre}</td>
+                        <td className="px-3 py-1">{e.distrito}</td>
+                        <td className="px-3 py-1">{e.tipo}</td>
+                        <td className="px-3 py-1">{e.ultimo.profesional}</td>
+                        <td className="px-3 py-1 whitespace-nowrap">{e.ultimo.fecha}</td>
+                        <td className="px-3 py-1">{e.enMapa ? "Sí" : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
