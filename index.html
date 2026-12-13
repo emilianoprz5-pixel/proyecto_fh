@@ -131,12 +131,12 @@ function fechaNum(v) {
 }
 // Columnas de la tabla: [título, valor por el que se ordena, texto que se muestra]
 const COLUMNAS_TABLA = [
+  ["Fecha de emisión", e => fechaNum(e.ultimo.fecha), e => e.ultimo.fecha],
   ["Expediente", e => e.expte],
   ["Proyecto", e => e.nombre],
   ["Distrito", e => e.distrito],
   ["Solicitud", e => e.tipo],
-  ["Fecha", e => fechaNum(e.ultimo.fecha), e => e.ultimo.fecha],
-  ["Mapa", e => e.enMapa ? "Sí" : "No", e => e.enMapa ? "Sí" : "—"],
+  ["Etapa de solicitud", e => e.etapas.join(", "), e => e.etapas.length ? "Etapa " + e.etapas.join(" y ").replace("1 y 2 y 3", "1, 2 y 3") : "—"],
 ];
 function ordenar(lista, orden) {
   if (!orden) return lista;
@@ -550,7 +550,7 @@ function App() {
   }, [expedientes, q, distrito, etapa, soloMapa]);
   const filas = useMemo(() => ordenar(visibles, orden), [visibles, orden]);
   // Primer clic: A→Z (en Fecha, más recientes primero). Segundo clic: orden inverso.
-  const ordenarPor = col => setOrden(o => o && o.col === col ? { col, dir: -o.dir } : { col, dir: COLUMNAS_TABLA[col][0] === "Fecha" ? -1 : 1 });
+  const ordenarPor = col => setOrden(o => o && o.col === col ? { col, dir: -o.dir } : { col, dir: COLUMNAS_TABLA[col][0].startsWith("Fecha") ? -1 : 1 });
   const distritos = useMemo(() => [...new Map(expedientes.filter(e => e.distrito).map(e => [plano(e.distrito), e.distrito])).values()].sort((a, b) => a.localeCompare(b, "es")), [expedientes]);
   const revisar = expedientes.filter(e => e.sinPlanilla);
   const elegido = expedientes.find(e => e.clave === sel);
@@ -669,7 +669,7 @@ function App() {
           </div>
 
           <section className="bg-[#161616] border border-[#262626] rounded-2xl overflow-hidden">
-            <button onClick={() => setTabla(!tabla)} className="w-full text-left px-4 py-1.5 text-sm font-medium" aria-expanded={tabla}>{tabla ? "▾" : "▸"} Tabla de expedientes ({visibles.length})</button>
+            <button onClick={() => setTabla(!tabla)} className="w-full text-left px-4 py-2 text-base font-semibold text-[#e08a4b]" aria-expanded={tabla}>{tabla ? "▾" : "▸"} Tabla de expedientes ({visibles.length})</button>
             {tabla && (
               <div className="h-52 overflow-auto">
                 <table className="w-full text-xs">
@@ -689,7 +689,7 @@ function App() {
                     {filas.map(e => (
                       <tr key={e.clave} tabIndex={0} onClick={() => seleccionar(e.clave, true)} onKeyDown={ev => ev.key === "Enter" && seleccionar(e.clave, true)}
                           className={"cursor-pointer border-t border-[#262626] " + (sel === e.clave ? "bg-[#e08a4b]/30" : "hover:bg-[#262626]")}>
-                        {COLUMNAS_TABLA.map(([h, valor, texto]) => <td key={h} className={"px-3 py-1 " + (h === "Expediente" || h === "Fecha" ? "whitespace-nowrap" : "")}>{(texto || valor)(e)}</td>)}
+                        {COLUMNAS_TABLA.map(([h, valor, texto]) => <td key={h} className={"px-3 py-1 " + (h === "Proyecto" || h === "Distrito" || h === "Solicitud" ? "" : "whitespace-nowrap")}>{(texto || valor)(e)}</td>)}
                       </tr>
                     ))}
                   </tbody>
