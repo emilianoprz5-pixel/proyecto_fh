@@ -81,6 +81,7 @@ const CONFIG = {
   // Nombres de propiedades dentro de los GeoJSON
   geo: { expte: "EXPTE", nombre: "Nombre", area: "Área" },
 
+  estiloProyecto: { relleno: "#e02b27", borde: "#e8c547", opacidad: 0.5 },
   coloresArea: { "I": "#0070ff", "II": "#72dfff", "III": "#beffe8" },
   vistaInicial: { centro: [-30.7, -60.9], zoom: 7 },
   autoActualizarMin: 5,   // 0 = desactivado
@@ -379,11 +380,12 @@ const leerCSV = texto => {
 
 /* ===================== Mapa ===================== */
 function estilo(f, activo) {
-  const color = f.capa === "zona" ? (CONFIG.coloresArea[f.area] || "#64748b") : "#e08a4b";
-  if (activo) return { color: "#ffd60a", weight: 5, fillColor: color, fillOpacity: 0.65, opacity: 1 };
+  const color = f.capa === "zona" ? (CONFIG.coloresArea[f.area] || "#64748b") : CONFIG.estiloProyecto.relleno;
+  // Seleccionado: borde blanco grueso, para distinguirlo del borde amarillo de los proyectos.
+  if (activo) return { color: "#ffffff", weight: 4, fillColor: color, fillOpacity: 0.65, opacity: 1 };
   return f.capa === "zona"
     ? { color, weight: 1, fillColor: color, fillOpacity: 0.75, opacity: 1 }
-    : { color, weight: 2, fillColor: color, fillOpacity: 0.08, opacity: 1 };
+    : { color: CONFIG.estiloProyecto.borde, weight: 1.5, fillColor: color, fillOpacity: CONFIG.estiloProyecto.opacidad, opacity: 1 };
 }
 
 function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api }) {
@@ -479,7 +481,7 @@ function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api 
           .bindTooltip(tip, { sticky: true }).on("click", click).addTo(g);
         // De lejos los predios no se ven: se marca cada proyecto con un punto.
         if (capa === "proyecto" && zoom < 12) {
-          L.circleMarker(poligono.getBounds().getCenter(), { pane: nombre, radius: activo ? 9 : 6, color: "#fff", weight: 2, fillColor: activo ? "#ffd60a" : "#e08a4b", fillOpacity: 1 })
+          L.circleMarker(poligono.getBounds().getCenter(), { pane: nombre, radius: activo ? 9 : 6, color: "#fff", weight: 2, fillColor: activo ? "#ffd60a" : CONFIG.estiloProyecto.relleno, fillOpacity: 1 })
             .bindTooltip(tip).on("click", click).addTo(g);
         }
       }));
