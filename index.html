@@ -15,6 +15,8 @@
 <style>
   html,body,#root{height:100%;margin:0}
   :root{color-scheme:dark}
+  /* Sin recuadro de foco del navegador al hacer clic en polígonos del mapa */
+  .leaflet-container path.leaflet-interactive:focus{outline:none}
   input[type=checkbox],input[type=radio]{accent-color:#e08a4b}
   .leaflet-container{font:inherit;background:#0a0a0a}
   .leaflet-bar a,.leaflet-control-layers,.leaflet-tooltip,.leaflet-control-scale-line{background:#1c1c1c !important;color:#ededed !important;border-color:#333333 !important;text-shadow:none !important}
