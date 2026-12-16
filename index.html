@@ -208,12 +208,32 @@ function prepararCapa(gj, capa) {
 }
 
 // Left join en memoria (1:N): una entrada por expediente con todos sus registros e inmuebles.
+// Historial unificado de un expediente y los vinculados, ordenado por fecha de emisión.
+function historialDe(e) {
+  const filas = [e, ...(e.relacionados || [])].flatMap(x => x.registros.map(rg => ({ rg, et: etapasDe(rg) })));
+  return filas.sort((a, b) => (fechaNum(a.rg.fecha) ?? Infinity) - (fechaNum(b.rg.fecha) ?? Infinity));
+}
+
 function cruzar(registros, proyectos, zonas) {
   const m = new Map();
   const de = k => m.get(k) || m.set(k, { clave: k, registros: [], proyectos: [], zonas: [] }).get(k);
   registros.forEach(r => de(r.clave).registros.push(r));
   proyectos.forEach(f => de(f.clave || f.id).proyectos.push(f));
   zonas.forEach(f => de(f.clave || f.id).zonas.push(f));
+  // Vínculo entre expedientes: un mismo polígono con distinto EXPTE (etapas sucesivas del circuito).
+  const claveGeo = f => JSON.stringify(f.geometry.coordinates, (k, v) => typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v);
+  const porGeo = new Map();
+  for (const e of m.values()) for (const f of [...e.proyectos, ...e.zonas]) {
+    const k = claveGeo(f);
+    if (!porGeo.has(k)) porGeo.set(k, new Set());
+    porGeo.get(k).add(e);
+  }
+  const padre = new Map([...m.values()].map(e => [e, e]));
+  const raiz = e => { while (padre.get(e) !== e) e = padre.get(e); return e; };
+  for (const grupo of porGeo.values()) { const [a, ...resto] = [...grupo]; resto.forEach(b => padre.set(raiz(b), raiz(a))); }
+  const familias = new Map();
+  for (const e of m.values()) { const k = raiz(e); if (!familias.has(k)) familias.set(k, []); familias.get(k).push(e); }
+  for (const fam of familias.values()) for (const e of fam) e.relacionados = fam.filter(x => x !== e);
   const conPlanilla = [...m.values()].filter(e => e.registros.length).map(e => e.clave);
   for (const e of m.values()) {
     const u = e.registros[e.registros.length - 1] || {};   // la última fila es la más reciente
@@ -525,6 +545,7 @@ function Dato({ t, v }) {
 function Ficha({ e, onClose, onZoom }) {
   const haProy = e.proyectos.reduce((s, f) => s + f.ha, 0);
   const registros = [...e.registros].reverse();
+  const historial = historialDe(e).filter(({ rg }, _, a) => a.length > 1 || !vacio(rg.observacion));
   return (
     <aside className="absolute right-0 top-0 bottom-0 z-[1100] w-full sm:w-96 bg-[#171717] text-[#f2f2f2] border-l-4 border-[#e08a4b] shadow-2xl flex flex-col">
       <div className="p-4 bg-[#222222] border-b border-[#333333] flex gap-3">
@@ -555,14 +576,31 @@ function Ficha({ e, onClose, onZoom }) {
             </ul>
           </div>
         )}
-        {registros.map((r, i) => (
+        {registros.slice(0, 1).map((r, i) => (
           <dl key={i} className="mt-4">
-            {registros.length > 1 && <p className="text-sm font-bold text-[#f0a56a]">{i === 0 ? "Registro más reciente" : "Registro anterior"}</p>}
             <Dato t="Proyecto" v={r.proyecto} />
-            {Object.entries(ETIQUETAS).map(([k, t]) => <Dato key={k} t={t} v={r[k]} />)}
+            {Object.entries(ETIQUETAS).filter(([k]) => k !== "observacion").map(([k, t]) => <Dato key={k} t={t} v={r[k]} />)}
             {Object.entries(r.extras || {}).map(([k, v]) => <Dato key={k} t={k} v={v} />)}
+            {historial.length > 0 && (
+              <div className="py-1.5">
+                <dt className="text-xs text-[#f0a56a] font-medium">Observaciones</dt>
+                <dd className="mt-1 space-y-2">
+                  {historial.map(({ rg, et }, j) => (
+                    <div key={j} className={historial.length > 1 ? "rounded-md bg-[#222222] border border-[#2e2e2e] p-2" : ""}>
+                      {historial.length > 1 && (
+                        <p className="text-xs font-semibold text-[#f0a56a]">
+                          {et.length ? "Etapa " + et.join(" y ") : "Sin etapa"}{rg.fecha && " · emitida " + rg.fecha}<span className="block font-normal text-[#b5b5b5] break-all">Expte. {rg.expte}</span>
+                        </p>
+                      )}
+                      {!vacio(rg.observacion) && <p className="text-sm whitespace-pre-line break-words">{rg.observacion}</p>}
+                    </div>
+                  ))}
+                </dd>
+              </div>
+            )}
           </dl>
         ))}
+        {e.relacionados.length > 0 && <p className="mt-3 text-xs text-[#b5b5b5]">Este polígono figura en otros expedientes: {e.relacionados.map(x => x.expte).join(", ")}.</p>}
       </div>
     </aside>
   );
@@ -576,7 +614,7 @@ function App() {
   const [q, setQ] = useState(""), [distrito, setDistrito] = useState(""), [etapa, setEtapa] = useState(""), [soloMapa, setSoloMapa] = useState(false);
   const [capas, setCapas] = useState({ proyectos: true, inmuebles: true, departamentos: true, cuencas: false });
   const [orden, setOrden] = useState(null);
-  const [info, setInfo] = useState(false);
+  const [info, setInfo] = useState(true);   // se abre solo al cargar el visor
   const [sel, setSel] = useState(null), [foco, setFoco] = useState(null);
   const [midiendo, setMidiendo] = useState(false), [tabla, setTabla] = useState(true), [panel, setPanel] = useState(window.innerWidth >= 768);
   const api = useRef({}), hayReales = useRef(false), ocupado = useRef(false), local = useRef(false);
@@ -699,7 +737,7 @@ function App() {
       <div className="flex-1 flex gap-2 min-h-0 relative">
         {panel && (
           <nav className="w-64 shrink-0 bg-[#141414] border border-[#262626] rounded-2xl p-3 space-y-3 overflow-auto max-md:absolute max-md:z-[1050] max-md:top-0 max-md:bottom-0 max-md:shadow-xl">
-            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Expediente, proyecto, titular, partida…" aria-label="Buscar" className={campo} />
+            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Expediente, proyecto, titular, partida…" aria-label="Buscar" className="w-full rounded-xl border-2 border-[#e08a4b] bg-[#f3f3f3] text-[#161616] placeholder-[#666666] px-3 py-2 text-sm font-medium" />
             <select value={distrito} onChange={e => setDistrito(e.target.value)} className={campo} aria-label="Distrito">
               <option value="">Todos los distritos</option>
               {distritos.map(d => <option key={d}>{d}</option>)}
@@ -738,25 +776,23 @@ function App() {
         )}
 
         <main className="flex-1 flex flex-col gap-2 min-w-0">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {(() => {
               const conMapa = visibles.filter(e => e.enMapa).length;
               const pct = visibles.length ? Math.round(100 * conMapa / visibles.length) : 0;
               return [
-                ["Total", "Expedientes", nf(visibles.length, 0)],
-                ["Cobertura del mapa", "Con ubicación", nf(conMapa, 0), pct],
-                ["Zonificación", "Polígonos", nf(visibles.reduce((n, e) => n + e.zonas.length, 0), 0)],
-                ["Capa de proyectos", "Superficie", nf(visibles.reduce((n, e) => n + e.proyectos.reduce((a, f) => a + f.ha, 0), 0), 0) + " ha"],
-              ].map(([sub, t, v, anillo]) => (
-                <div key={t} className="rounded-2xl border border-[#262626] bg-gradient-to-br from-[#1c1c1c] to-[#121212] px-4 py-2 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-[11px] text-[#9a9a9a] truncate">{sub}</p>
-                    <p className="text-sm font-semibold truncate">{t}</p>
-                    <p className="text-2xl font-bold tracking-tight">{v}</p>
+                ["Expedientes", nf(visibles.length, 0)],
+                ["Con ubicación", nf(conMapa, 0), pct],
+                ["Superficie de proyectos", nf(visibles.reduce((n, e) => n + e.proyectos.reduce((a, f) => a + f.ha, 0), 0), 0) + " ha"],
+              ].map(([t, v, anillo]) => (
+                <div key={t} className="rounded-xl border border-[#262626] bg-[#161616] px-3 py-1 flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-baseline gap-2 flex-wrap">
+                    <p className="text-lg font-bold tracking-tight leading-tight">{v}</p>
+                    <p className="text-xs text-[#9a9a9a] truncate">{t}</p>
                   </div>
                   {anillo !== undefined && (
-                    <div className="h-14 w-14 shrink-0 rounded-full grid place-items-center" style={{ background: `conic-gradient(#e08a4b ${anillo}%, #2b2b2b 0)` }}>
-                      <span className="h-11 w-11 rounded-full bg-[#171717] grid place-items-center text-xs font-bold">{anillo}%</span>
+                    <div className="h-9 w-9 shrink-0 rounded-full grid place-items-center" style={{ background: `conic-gradient(#e08a4b ${anillo}%, #2b2b2b 0)` }}>
+                      <span className="h-7 w-7 rounded-full bg-[#161616] grid place-items-center text-[9px] font-bold">{anillo}%</span>
                     </div>
                   )}
                 </div>
@@ -773,7 +809,7 @@ function App() {
                 <button onClick={() => api.current.inicio()} className={boton + " bg-[#1c1c1c] border border-[#333333] shadow"}>Vista provincial</button>
               </div>
               <fieldset className="rounded-lg bg-[#1c1c1c]/95 border border-[#333333] shadow p-2 text-sm space-y-1">
-                {[["proyectos", "Proyectos"], ["inmuebles", "Inmuebles / zonificación"], ["departamentos", "Departamentos"], ["cuencas", "Cuencas"]].map(([k, t]) => (
+                {[["proyectos", "Proyectos"], ["inmuebles", "Zonificación s/Ley 11.730"], ["departamentos", "Departamentos"], ["cuencas", "Cuencas"]].map(([k, t]) => (
                   <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={capas[k]} onChange={e => setCapas({ ...capas, [k]: e.target.checked })} />{t}</label>
                 ))}
                 {capas.inmuebles && <div className="flex gap-3 pt-1 border-t border-[#333333] text-xs">{Object.entries(CONFIG.coloresArea).map(([a, c]) => <span key={a} className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm" style={{ background: c }}></span>Área {a}</span>)}</div>}
