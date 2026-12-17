@@ -361,6 +361,28 @@ function Alcance({ onClose }) {
   );
 }
 
+/* ===================== Nota sobre expedientes sin ubicación ===================== */
+function NotaExpedientes({ sin, total, onClose }) {
+  useEffect(() => {
+    const esc = ev => ev.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  return (
+    <div className="fixed inset-0 z-[2000] bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Expedientes sin ubicación" onClick={ev => ev.stopPropagation()} className="w-full max-w-lg rounded-2xl border border-[#333333] bg-[#161616] p-5">
+        <div className="flex items-start gap-3 mb-3">
+          <h2 className="flex-1 text-lg font-bold text-[#e08a4b]">Expedientes sin ubicación en el mapa</h2>
+          <button autoFocus onClick={onClose} aria-label="Cerrar" className="text-2xl leading-none">×</button>
+        </div>
+        <p className="text-sm text-[#c9c9c9] leading-relaxed mb-3">Actualmente, <b className="text-white">{sin}</b> de los <b className="text-white">{total}</b> expedientes no tienen polígono en el mapa.</p>
+        <p className="text-sm text-[#c9c9c9] leading-relaxed mb-3">En esos casos se cuenta con el acto administrativo que emitió la aprobación de la etapa correspondiente, pero la documentación de aquel momento no incluía el esquema de ubicación del emprendimiento y, por lo tanto, no pudo representarse en el mapa. Los expedientes asociados se encuentran archivados.</p>
+        <p className="text-sm text-[#c9c9c9] leading-relaxed">Siguen figurando en la tabla y en los indicadores como emitidos. Si se logra recuperar su ubicación, se incorporarán al mapa. Podés listarlos con el filtro <b className="text-white">Ubicación → Sin ubicación en el mapa</b>.</p>
+      </div>
+    </div>
+  );
+}
+
 /* ===================== Datos de demostración ===================== */
 function demo() {
   const lista = [
@@ -611,9 +633,10 @@ function App() {
   const [datos, setDatos] = useState({ registros: [], proyectos: [], zonas: [] });
   const [refs, setRefs] = useState({});
   const [estado, setEstado] = useState({ cargando: true, origen: "", hora: null, avisos: [] });
-  const [q, setQ] = useState(""), [distrito, setDistrito] = useState(""), [etapa, setEtapa] = useState(""), [soloMapa, setSoloMapa] = useState(false);
+  const [q, setQ] = useState(""), [distrito, setDistrito] = useState(""), [etapa, setEtapa] = useState(""), [ubicacion, setUbicacion] = useState("");
   const [capas, setCapas] = useState({ proyectos: true, inmuebles: true, departamentos: true, cuencas: false });
   const [orden, setOrden] = useState(null);
+  const [notaExp, setNotaExp] = useState(false);
   const [info, setInfo] = useState(true);   // se abre solo al cargar el visor
   const [sel, setSel] = useState(null), [foco, setFoco] = useState(null);
   const [midiendo, setMidiendo] = useState(false), [tabla, setTabla] = useState(true), [panel, setPanel] = useState(window.innerWidth >= 768);
@@ -695,8 +718,8 @@ function App() {
   const expedientes = useMemo(() => cruzar(datos.registros, datos.proyectos, datos.zonas), [datos]);
   const visibles = useMemo(() => {
     const t = plano(q);
-    return expedientes.filter(e => (!t || e.texto.includes(t)) && (!distrito || plano(e.distrito) === plano(distrito)) && (!etapa || (etapa === "sin" ? !e.etapas.length : e.etapas.includes(etapa))) && (!soloMapa || e.enMapa));
-  }, [expedientes, q, distrito, etapa, soloMapa]);
+    return expedientes.filter(e => (!t || e.texto.includes(t)) && (!distrito || plano(e.distrito) === plano(distrito)) && (!etapa || (etapa === "sin" ? !e.etapas.length : e.etapas.includes(etapa))) && (!ubicacion || (ubicacion === "con" ? e.enMapa : !e.enMapa)));
+  }, [expedientes, q, distrito, etapa, ubicacion]);
   const filas = useMemo(() => ordenar(visibles, orden), [visibles, orden]);
   // Primer clic: A→Z (en Fecha, más recientes primero). Segundo clic: orden inverso.
   const ordenarPor = col => setOrden(o => o && o.col === col ? { col, dir: -o.dir } : { col, dir: COLUMNAS_TABLA[col][0].startsWith("Fecha") ? -1 : 1 });
@@ -730,6 +753,7 @@ function App() {
         </label>
       </header>
       {info && <Alcance onClose={() => setInfo(false)} />}
+      {notaExp && <NotaExpedientes sin={expedientes.filter(e => !e.enMapa).length} total={expedientes.length} onClose={() => setNotaExp(false)} />}
 
       {estado.origen === "demo" && <p className="bg-red-900/60 text-red-100 text-sm px-4 py-1">No se pudieron cargar tus fuentes. Lo que ves es un ejemplo ficticio.</p>}
       {estado.avisos.length > 0 && <p className="bg-amber-500/15 text-amber-200 text-xs px-4 py-1">{estado.avisos.join(" ")}</p>}
@@ -749,10 +773,14 @@ function App() {
               <option value="3">Etapa 3</option>
               <option value="sin">Sin etapa (zonificación y otros)</option>
             </select>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={soloMapa} onChange={e => setSoloMapa(e.target.checked)} />Solo con ubicación en el mapa</label>
+            <select value={ubicacion} onChange={e => setUbicacion(e.target.value)} className={campo} aria-label="Ubicación en el mapa">
+              <option value="">Ubicación: todos</option>
+              <option value="con">Con ubicación en el mapa</option>
+              <option value="sin">Sin ubicación en el mapa</option>
+            </select>
             <p className="text-xs text-[#9a9a9a]">{visibles.length} expedientes · {visibles.filter(e => e.enMapa).length} en el mapa</p>
             <Resumenes lista={visibles} cuencas={refs.cuencas} />
-            {(q || distrito || etapa) && (
+            {(q || distrito || etapa || ubicacion) && (
               <ul className="divide-y divide-[#262626] border-t border-[#262626]">
                 {visibles.slice(0, 30).map(e => (
                   <li key={e.clave}><button onClick={() => seleccionar(e.clave, true)} className="w-full text-left py-1.5 hover:bg-[#262626]">
@@ -790,6 +818,7 @@ function App() {
                     <p className="text-lg font-bold tracking-tight leading-tight">{v}</p>
                     <p className="text-xs text-[#9a9a9a] truncate">{t}</p>
                   </div>
+                  {t === "Expedientes" && <button onClick={() => setNotaExp(true)} aria-label="Sobre los expedientes sin ubicación" title="Sobre los expedientes sin ubicación" className="h-7 w-7 shrink-0 rounded-full bg-[#e08a4b] text-black font-serif italic font-bold text-base leading-none">i</button>}
                   {anillo !== undefined && (
                     <div className="h-9 w-9 shrink-0 rounded-full grid place-items-center" style={{ background: `conic-gradient(#e08a4b ${anillo}%, #2b2b2b 0)` }}>
                       <span className="h-7 w-7 rounded-full bg-[#161616] grid place-items-center text-[9px] font-bold">{anillo}%</span>
