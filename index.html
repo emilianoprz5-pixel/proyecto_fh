@@ -76,8 +76,10 @@ const CONFIG = {
     resolucion:   ["Resolucion N", "Nro Resolucion"],
     superficie:   ["Superficie"],
     partida:      ["Partida"],
+    // Tipología del emprendimiento (Loteo, industrial, etc.), usada en Estadísticas.
+    tipologia:    ["Tipologia del emprendimiento", "Tipologia"],
   },
-  buscarEn: ["expte","proyecto","partida","titular","distrito"],
+  buscarEn: ["expte","proyecto","partida","titular","distrito","tipologia"],
 
   // Nombres de propiedades dentro de los GeoJSON
   geo: { expte: "EXPTE", nombre: "Nombre", area: "Área" },
@@ -178,6 +180,7 @@ function mapearFilas(filas) {
     for (const h of encabezados) if (!usados.has(h) && h && !vacio(f[h]) && plano(h) !== "nro") r.extras[limpiar(h)] = limpiar(f[h]);
     r.clave = claveExpte(r.expte);
     r.hayColumnaEtapa = !!mapa.etapa;
+    r.hayColumnaTipologia = !!mapa.tipologia;
     return r;
   }).filter(r => r.clave);
 }
@@ -215,6 +218,8 @@ function historialDe(e) {
   return filas.sort((a, b) => (fechaNum(a.rg.fecha) ?? Infinity) - (fechaNum(b.rg.fecha) ?? Infinity));
 }
 
+const gk = f => f.gk || (f.gk = JSON.stringify(f.geometry.coordinates, (k, v) => typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v));
+
 function cruzar(registros, proyectos, zonas) {
   const m = new Map();
   const de = k => m.get(k) || m.set(k, { clave: k, registros: [], proyectos: [], zonas: [] }).get(k);
@@ -222,10 +227,9 @@ function cruzar(registros, proyectos, zonas) {
   proyectos.forEach(f => de(f.clave || f.id).proyectos.push(f));
   zonas.forEach(f => de(f.clave || f.id).zonas.push(f));
   // Vínculo entre expedientes: un mismo polígono con distinto EXPTE (etapas sucesivas del circuito).
-  const claveGeo = f => JSON.stringify(f.geometry.coordinates, (k, v) => typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v);
   const porGeo = new Map();
   for (const e of m.values()) for (const f of [...e.proyectos, ...e.zonas]) {
-    const k = claveGeo(f);
+    const k = gk(f);
     if (!porGeo.has(k)) porGeo.set(k, new Set());
     porGeo.get(k).add(e);
   }
@@ -345,9 +349,9 @@ function Alcance({ onClose }) {
     ["Naturaleza de la herramienta", "Este visualizador es un instrumento interno de consulta y seguimiento. No constituye un registro oficial de la Provincia de Santa Fe, ni un acto administrativo, certificado, constancia o notificación."],
     ["Destinatarios y uso permitido", "Su uso se restringe al seguimiento interno por parte de las reparticiones que intervienen en el circuito administrativo de las factibilidades técnicas dentro del organismo. No está destinado a terceros ni al público en general, y no se autoriza su difusión o reproducción fuera de ese ámbito."],
     ["Alcance de la información", "Las factibilidades que se muestran son los proyectos de aprobación elevados por la Dirección Provincial de Planificación a la superioridad. La emisión formal del acto administrativo corresponde a la superioridad, y la conformidad, aunque habitual, no está garantizada. Su inclusión no implica aprobación definitiva ni genera derechos a favor de titulares o terceros."],
-    ["Valor de los datos", "La información proviene de una planilla de trabajo y de capas geográficas de elaboración propia, que pueden contener errores, omisiones o demoras de actualización. Las geometrías y superficies son aproximadas y no reemplazan a la mensura, al catastro ni a la zonificación que conste en el acto administrativo. Ante cualquier diferencia, prevalece lo que obra en el expediente."],
+    ["Valor de los datos", "La información proviene de una planilla de trabajo y de capas geográficas de elaboración propia, que pueden contener errores, omisiones o demoras de actualización. Las geometrías y superficies son aproximadas y no reemplazan a la mensura, al catastro ni a la zonificación que conste en el acto administrativo. Los indicadores y gráficos de Estadísticas se calculan sobre esos mismos datos y heredan sus limitaciones; la asignación a cuencas es aproximada. Ante cualquier diferencia, prevalece lo que obra en el expediente."],
     ["Confidencialidad", "Quien acceda debe usar la información solo para los fines indicados y resguardar los datos de personas e inmuebles conforme a la normativa vigente en materia de protección de datos personales."],
-    ["Cómo usarlo", "Buscá por expediente, proyecto, titular o partida, o filtrá por distrito y etapa. Hacé clic en un polígono o en una fila de la tabla para abrir su ficha. Desde el mapa podés cambiar el fondo, activar capas y medir distancias y áreas. Los títulos de la tabla permiten ordenar. \"Actualizar datos\" vuelve a leer las fuentes."],
+    ["Cómo usarlo", "Buscá por expediente, proyecto, titular o partida, o filtrá por distrito y etapa. Hacé clic en un polígono o en una fila de la tabla para abrir su ficha. Desde el mapa podés cambiar el fondo, activar capas y medir distancias y áreas. Los títulos de la tabla permiten ordenar. En la pestaña Estadísticas podés filtrar y explorar indicadores y gráficos; un clic en una barra, un mes o una cuenca aplica ese filtro. \"Actualizar datos\" vuelve a leer las fuentes."],
   ];
   return (
     <div className="fixed inset-0 z-[2000] bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
@@ -558,7 +562,7 @@ function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api 
 }
 
 /* ===================== Ficha técnica ===================== */
-const ETIQUETAS = { fecha: "Fecha de elevación", solicitud: "Solicitud", estado: "Estado", etapa: "Etapa de la solicitud", resolucion: "Resolución", etapa736: "Etapa s/Res. 736/16", etapa439: "Etapa s/Res. 439/26", distrito: "Distrito", titular: "Titular", superficie: "Superficie (planilla)", partida: "Partida inmobiliaria", autorizacion: "Requiere autorización previa", observacion: "Observaciones" };
+const ETIQUETAS = { fecha: "Fecha de elevación", solicitud: "Solicitud", tipologia: "Tipología del emprendimiento", estado: "Estado", etapa: "Etapa de la solicitud", resolucion: "Resolución", etapa736: "Etapa s/Res. 736/16", etapa439: "Etapa s/Res. 439/26", distrito: "Distrito", titular: "Titular", superficie: "Superficie (planilla)", partida: "Partida inmobiliaria", autorizacion: "Requiere autorización previa", observacion: "Observaciones" };
 
 function Dato({ t, v }) {
   if (vacio(v)) return null;
@@ -629,6 +633,477 @@ function Ficha({ e, onClose, onZoom }) {
   );
 }
 
+/* ===================== Estadísticas ===================== */
+const COLOR_ETAPA = { "1": "#e08a4b", "2": "#5b9bd5", "3": "#8fd18f" };
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const FUERA = "Fuera de las cuencas de la capa", SIN_UBIC = "Sin ubicación en el mapa";
+const FILTROS0 = { distrito: "", etapa: "", tipologia: "", solicitud: "", cuenca: "", desde: "", hasta: "" };
+const claveMes = t => { const d = new Date(t); return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0"); };
+const nombreMes = (k, largo) => { const [a, m] = k.split("-"); return MESES_CORTOS[m - 1] + " " + (largo ? a : a.slice(2)); };
+const pct = v => v === 0 ? "0 %" : v < 0.001 ? "<0,001 %" : nf(v, v < 1 ? 3 : 2) + " %";
+const mayus = s => s.charAt(0).toUpperCase() + s.slice(1);
+const corto = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
+const mezcla = t => { const a = [38, 38, 38], b = [224, 138, 75]; return "rgb(" + a.map((v, i) => Math.round(v + (b[i] - v) * Math.min(1, Math.max(0, t)))).join(",") + ")"; };
+const etiquetaEtapas = et => !et.length ? "Sin etapa" : et.length === 1 ? "Etapa " + et[0] : "Etapas " + et.slice(0, -1).join(", ") + " y " + et[et.length - 1];
+function rangoMeses(a, b) {
+  const salida = [];
+  let [y, m] = a.split("-").map(Number);
+  const [y2, m2] = b.split("-").map(Number);
+  while (y < y2 || (y === y2 && m <= m2)) { salida.push(y + "-" + String(m).padStart(2, "0")); if (++m > 12) { m = 1; y++; } }
+  return salida;
+}
+
+// Cuenca de cada expediente y de cada polígono (según su centro) y superficie de cada cuenca.
+function ubicarEnCuencas(expedientes, cuencas) {
+  const lista = (cuencas?.features || []).filter(c => c.geometry).map(c => {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    anillos(c.geometry).forEach(p => p[0].forEach(([x, y]) => { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }));
+    return { nombre: nombreCuenca(c.properties || {}), geometry: c.geometry, b, ha: areaHa(c.geometry) };
+  });
+  const buscar = pt => {
+    if (!pt) return null;
+    const c = lista.find(c => pt[0] >= c.b[0] && pt[0] <= c.b[2] && pt[1] >= c.b[1] && pt[1] <= c.b[3] && enGeometria(pt, c.geometry));
+    return c ? c.nombre : FUERA;
+  };
+  const porExp = new Map(), porFeat = new Map(), puntos = new Map(), ha = new Map();
+  lista.forEach(c => ha.set(c.nombre, (ha.get(c.nombre) || 0) + c.ha));
+  if (lista.length) for (const e of expedientes) {
+    const geo = [...e.proyectos, ...e.zonas];
+    if (!geo.length) { porExp.set(e.clave, SIN_UBIC); continue; }
+    const pt = centro(e.proyectos.length ? e.proyectos : e.zonas);
+    if (pt) puntos.set(e.clave, pt);
+    porExp.set(e.clave, buscar(pt) || FUERA);
+    geo.forEach(f => porFeat.set(f.id, buscar(centro([f]))));
+  }
+  return { porExp, porFeat, puntos, ha, hay: lista.length > 0 };
+}
+
+// Contornos de las cuencas en coordenadas de SVG (proyección simple con corrección por latitud).
+function trazarCuencas(cuencas) {
+  const feats = (cuencas?.features || []).filter(c => c.geometry);
+  if (!feats.length) return null;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  feats.forEach(c => anillos(c.geometry).forEach(p => p[0].forEach(([x, y]) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; })));
+  const k = Math.cos(((y0 + y1) / 2) * Math.PI / 180), W = 400, esc = W / (Math.max(1e-6, x1 - x0) * k);
+  const H = (y1 - y0) * esc, px = x => (x - x0) * k * esc, py = y => (y1 - y) * esc;
+  const paths = feats.map(c => {
+    let d = "";
+    anillos(c.geometry).forEach(p => p.forEach(anillo => {
+      let ult = null;
+      anillo.forEach(([x, y], i) => {
+        const X = px(x), Y = py(y);
+        if (ult && i < anillo.length - 1 && Math.abs(X - ult[0]) < 0.25 && Math.abs(Y - ult[1]) < 0.25) return;
+        d += (ult ? "L" : "M") + X.toFixed(1) + " " + Y.toFixed(1);
+        ult = [X, Y];
+      });
+      d += "Z";
+    }));
+    return { nombre: nombreCuenca(c.properties || {}), d };
+  });
+  return { W, H, paths, proj: pt => [px(pt[0]), py(pt[1])] };
+}
+
+function descargarPNG(contenedor, nombre) {
+  const svg = contenedor?.querySelector("svg");
+  if (!svg) return;
+  const vb = svg.viewBox.baseVal, esc = 2;
+  const clon = svg.cloneNode(true);
+  clon.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clon.setAttribute("width", vb.width * esc);
+  clon.setAttribute("height", vb.height * esc);
+  clon.removeAttribute("class");
+  clon.removeAttribute("style");
+  clon.setAttribute("style", "font-family:system-ui,sans-serif");
+  const fondo = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  [["x", vb.x], ["y", vb.y], ["width", vb.width], ["height", vb.height], ["fill", "#161616"]].forEach(([a, v]) => fondo.setAttribute(a, v));
+  clon.insertBefore(fondo, clon.firstChild);
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clon)], { type: "image/svg+xml;charset=utf-8" }));
+  const img = new Image();
+  img.onload = () => {
+    const lienzo = document.createElement("canvas");
+    lienzo.width = vb.width * esc; lienzo.height = vb.height * esc;
+    lienzo.getContext("2d").drawImage(img, 0, 0, lienzo.width, lienzo.height);
+    URL.revokeObjectURL(url);
+    lienzo.toBlob(b => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(b);
+      a.download = plano(nombre).replace(/[^a-z0-9]+/g, "_") + ".png";
+      a.click();
+    });
+  };
+  img.src = url;
+}
+
+function Tarjeta({ titulo, nota, acciones, children, className = "" }) {
+  const ref = useRef();
+  return (
+    <section className={"rounded-2xl border border-[#262626] bg-[#161616] p-4 min-w-0 " + className}>
+      <div className="flex items-start gap-2 mb-2 flex-wrap">
+        <h3 className="text-base font-semibold text-[#e08a4b] mr-auto">{titulo}</h3>
+        {acciones}
+        <button onClick={() => descargarPNG(ref.current, titulo)} title="Descargar como imagen" aria-label={"Descargar " + titulo + " como imagen"} className="text-xs rounded-full border border-[#333333] px-2 py-0.5 text-[#cfcfcf] hover:border-[#e08a4b]">PNG</button>
+      </div>
+      <div ref={ref}>{children}</div>
+      {nota && <p className="mt-2 text-[11px] text-[#9a9a9a]">{nota}</p>}
+    </section>
+  );
+}
+
+function Barras({ items, sel, onClick, color = "#e08a4b", colorDe }) {
+  if (!items.length) return <p className="text-sm text-[#9a9a9a] py-6 text-center">Sin datos con estos filtros.</p>;
+  const fila = 26, W = 480, max = Math.max(1, ...items.map(x => x.valor));
+  return (
+    <svg viewBox={`0 0 ${W} ${items.length * fila + 6}`} className="w-full" style={{ fontFamily: "system-ui, sans-serif" }} role="img">
+      {items.map((x, i) => {
+        const activo = sel === x.k, apagado = sel && !activo;
+        const w = x.valor > 0 ? Math.max(2, 220 * x.valor / max) : 0;
+        return (
+          <g key={x.k} transform={`translate(0 ${3 + i * fila})`} opacity={apagado ? 0.4 : 1} style={{ cursor: onClick ? "pointer" : "default" }}
+             role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined}
+             onClick={() => onClick && onClick(x.k)} onKeyDown={ev => ev.key === "Enter" && onClick && onClick(x.k)}>
+            <rect x="0" y="0" width={W} height={fila - 2} rx="4" fill="#ffffff" fillOpacity={activo ? 0.08 : 0.001} />
+            <text x="4" y="15" fontSize="12.5" fill="#d6d6d6">{corto(x.etiqueta, 24)}</text>
+            <rect x="170" y="5" width={w} height="12" rx="3" fill={colorDe ? colorDe(x) : color} />
+            <text x={W - 4} y="15" textAnchor="end" fontSize="12.5" fontWeight="700" fill="#ffffff">{x.texto ?? x.valor}</text>
+            <title>{x.etiqueta + ": " + (x.texto ?? x.valor)}</title>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function GraficoTiempo({ meses, series, tipo, rango, onMes, hover, setHover }) {
+  const W = 640, H = 250, ml = 34, mr = 10, mt = 28, mb = 28, n = meses.length;
+  const max = Math.max(1, ...series.flatMap(s => s.valores));
+  const paso = max <= 5 ? 1 : max <= 10 ? 2 : max <= 25 ? 5 : max <= 50 ? 10 : max <= 100 ? 20 : Math.pow(10, Math.floor(Math.log10(max)));
+  const tope = Math.ceil(max / paso) * paso, ticks = [];
+  for (let v = 0; v <= tope; v += paso) ticks.push(v);
+  const iw = W - ml - mr, ih = H - mt - mb, slot = iw / Math.max(1, n);
+  const X = i => ml + slot * (i + 0.5), Y = v => mt + ih - ih * v / tope;
+  const cada = Math.max(1, Math.ceil(n / 10));
+  const fuera = k => (rango.desde && k < rango.desde) || (rango.hasta && k > rango.hasta);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ fontFamily: "system-ui, sans-serif" }} role="img">
+      {ticks.map(v => <g key={v}><line x1={ml} x2={W - mr} y1={Y(v)} y2={Y(v)} stroke="#2b2b2b" /><text x={ml - 6} y={Y(v) + 4} textAnchor="end" fontSize="11" fill="#9a9a9a">{v}</text></g>)}
+      {tipo === "barras" && series[0].valores.map((v, i) => (
+        <rect key={i} x={X(i) - slot * 0.35} width={slot * 0.7} y={Y(v)} height={ih * v / tope} rx="2" fill={series[0].color} opacity={fuera(meses[i]) ? 0.3 : 1} />
+      ))}
+      {tipo === "lineas" && series.map(s => (
+        <g key={s.nombre}>
+          <polyline fill="none" stroke={s.color} strokeWidth="2.5" strokeLinejoin="round" points={s.valores.map((v, i) => X(i) + "," + Y(v)).join(" ")} />
+          {s.valores.map((v, i) => <circle key={i} cx={X(i)} cy={Y(v)} r="3.5" fill={s.color} opacity={fuera(meses[i]) ? 0.3 : 1} />)}
+        </g>
+      ))}
+      {meses.map((k, i) => i % cada === 0 && <text key={k} x={X(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#9a9a9a">{nombreMes(k)}</text>)}
+      {tipo === "lineas" && series.map((s, j) => (
+        <g key={s.nombre} transform={`translate(${ml + j * 90} 8)`}><rect width="10" height="10" rx="2" fill={s.color} /><text x="15" y="9" fontSize="11" fill="#cfcfcf">{s.nombre}</text></g>
+      ))}
+      {meses.map((k, i) => (
+        <rect key={k} x={ml + slot * i} y={mt} width={slot} height={ih} fill="#ffffff" fillOpacity={hover === i ? 0.07 : 0.001} style={{ cursor: "pointer" }}
+              onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => onMes(k)}>
+          <title>{nombreMes(k, true) + ": " + series.map(s => s.nombre + " " + s.valores[i]).join(" · ")}</title>
+        </rect>
+      ))}
+    </svg>
+  );
+}
+
+function MapaCuencas({ trazo, valor, max, fmt, sel, onClick, onHover, puntos }) {
+  const orden = [...trazo.paths].sort((a, b) => (a.nombre === sel) - (b.nombre === sel));
+  return (
+    <svg viewBox={`0 0 ${trazo.W} ${trazo.H + 24}`} className="w-full" style={{ maxHeight: 520, fontFamily: "system-ui, sans-serif" }} role="img" aria-label="Mapa de cuencas">
+      <defs><linearGradient id="gradCuenca" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stopColor="#262626" /><stop offset="1" stopColor="#e08a4b" /></linearGradient></defs>
+      {orden.map((p, i) => {
+        const v = valor(p.nombre);
+        return (
+          <path key={i} d={p.d} fillRule="evenodd" fill={v > 0 ? mezcla(v / max) : "#1c1c1c"} stroke={sel === p.nombre ? "#ffffff" : "#6b6b6b"} strokeWidth={sel === p.nombre ? 2.2 : 0.8}
+                vectorEffect="non-scaling-stroke" strokeLinejoin="round" style={{ cursor: "pointer" }}
+                onClick={() => onClick(p.nombre)} onMouseEnter={() => onHover(p.nombre)} onMouseLeave={() => onHover(null)}>
+            <title>{p.nombre + ": " + fmt(v)}</title>
+          </path>
+        );
+      })}
+      {puntos.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="2.2" fill="#e8c547" stroke="#141414" strokeWidth="0.6" pointerEvents="none" />)}
+      <rect x="6" y={trazo.H + 8} width="110" height="7" rx="2" fill="url(#gradCuenca)" />
+      <text x="6" y={trazo.H + 22} fontSize="9" fill="#b5b5b5">0</text>
+      <text x="116" y={trazo.H + 22} textAnchor="end" fontSize="9" fill="#b5b5b5">{fmt(max)}</text>
+    </svg>
+  );
+}
+
+function Estadisticas({ expedientes, cuencas, hayTipologia, onVer }) {
+  const [f, setF] = useState(FILTROS0);
+  const [modo, setModo] = useState({ acum: false, porEtapa: false });
+  const [indic, setIndic] = useState("n");
+  const [hoverMes, setHoverMes] = useState(null), [hoverCuenca, setHoverCuenca] = useState(null);
+  const geo = useMemo(() => ubicarEnCuencas(expedientes, cuencas), [expedientes, cuencas]);
+  const trazo = useMemo(() => trazarCuencas(cuencas), [cuencas]);
+
+  // Una fila por elevación (fila de la planilla), con sus atributos ya normalizados.
+  const base = useMemo(() => expedientes.filter(e => e.registros.length).flatMap(e => e.registros.map(rg => {
+    const t = fechaNum(rg.fecha);
+    return {
+      rg, e, et: [...new Set(etapasDe(rg))], mes: t == null ? "" : claveMes(t),
+      dk: plano(rg.distrito), dl: rg.distrito,
+      tk: plano(rg.tipologia) || "sin dato", tl: rg.tipologia ? mayus(rg.tipologia) : "Sin dato",
+      sol: tipoSolicitud(rg.solicitud),
+      cu: geo.hay ? (geo.porExp.get(e.clave) || SIN_UBIC) : "",
+    };
+  })), [expedientes, geo]);
+
+  const pasa = (r, g) => (!g.distrito || r.dk === g.distrito) && (!g.etapa || r.et.includes(g.etapa)) && (!g.tipologia || r.tk === g.tipologia)
+    && (!g.solicitud || r.sol === g.solicitud) && (!g.cuenca || r.cu === g.cuenca)
+    && (!g.desde || (r.mes && r.mes >= g.desde)) && (!g.hasta || (r.mes && r.mes <= g.hasta));
+  const alternar = (k, v) => setF(g => ({ ...g, [k]: g[k] === v ? "" : v }));
+  const hayFiltro = Object.values(f).some(Boolean);
+
+  const op = useMemo(() => {
+    const unicos = (clave, etiqueta) => [...new Map(base.filter(r => etiqueta(r)).map(r => [clave(r), etiqueta(r)])).entries()].sort((a, b) => a[1].localeCompare(b[1], "es"));
+    const ms = base.map(r => r.mes).filter(Boolean).sort();
+    return {
+      distrito: unicos(r => r.dk, r => r.dl), tipologia: unicos(r => r.tk, r => r.tl),
+      solicitud: unicos(r => r.sol, r => r.sol), cuenca: unicos(r => r.cu, r => r.cu),
+      meses: ms.length ? rangoMeses(ms[0], ms[ms.length - 1]) : [],
+    };
+  }, [base]);
+
+  const R = useMemo(() => base.filter(r => pasa(r, f)), [base, f]);
+
+  // Cada gráfico se calcula con todos los filtros salvo el suyo, para poder cambiar de categoría con un clic.
+  const contarPor = (dim, clave, etiqueta) => {
+    const g = { ...f, [dim]: "" }, m = new Map();
+    base.forEach(r => {
+      if (!pasa(r, g)) return;
+      const k = clave(r), o = m.get(k) || { k, etiqueta: etiqueta(r), set: new Set() };
+      o.set.add(r.e.clave); m.set(k, o);
+    });
+    return [...m.values()].map(o => ({ k: o.k, etiqueta: o.etiqueta, valor: o.set.size })).sort((a, b) => b.valor - a.valor);
+  };
+  const porTipologia = useMemo(() => contarPor("tipologia", r => r.tk, r => r.tl), [base, f]);
+  const porSolicitud = useMemo(() => contarPor("solicitud", r => r.sol, r => r.sol), [base, f]);
+  const porEtapa = useMemo(() => {
+    const g = { ...f, etapa: "" }, n = { "1": 0, "2": 0, "3": 0 };
+    base.forEach(r => pasa(r, g) && r.et.forEach(x => { if (x in n) n[x]++; }));
+    return Object.entries(n).map(([k, valor]) => ({ k, etiqueta: "Etapa " + k, valor }));
+  }, [base, f]);
+
+  const serie = useMemo(() => {
+    const g = { ...f, desde: "", hasta: "" }, idx = new Map(op.meses.map((m, i) => [m, i]));
+    const tot = op.meses.map(() => 0), e = { "1": op.meses.map(() => 0), "2": op.meses.map(() => 0), "3": op.meses.map(() => 0) };
+    let sinFecha = 0;
+    base.forEach(r => {
+      if (!pasa(r, g)) return;
+      if (!r.mes) { sinFecha++; return; }
+      const i = idx.get(r.mes);
+      tot[i]++; r.et.forEach(x => { if (x in e) e[x][i]++; });
+    });
+    const acum = v => { let s = 0; return v.map(x => (s += x)); };
+    const fin = v => modo.acum ? acum(v) : v;
+    return {
+      sinFecha,
+      series: modo.porEtapa ? ["1", "2", "3"].map(k => ({ nombre: "Etapa " + k, color: COLOR_ETAPA[k], valores: fin(e[k]) })) : [{ nombre: "Elevaciones", color: "#e08a4b", valores: fin(tot) }],
+    };
+  }, [base, f, op, modo]);
+
+  const kp = useMemo(() => {
+    const exps = new Map(); R.forEach(r => exps.set(r.e.clave, r.e));
+    const vP = new Set(), vZ = new Set();
+    let haP = 0, haZ = 0;
+    exps.forEach(e => {
+      e.proyectos.forEach(p => { if (!vP.has(gk(p))) { vP.add(gk(p)); haP += p.ha; } });
+      e.zonas.forEach(z => { if (!vZ.has(gk(z))) { vZ.add(gk(z)); haZ += z.ha; } });
+    });
+    return { exps, haP, haZ };
+  }, [R]);
+
+  const cuencaStats = useMemo(() => {
+    if (!geo.hay) return null;
+    const g = { ...f, cuenca: "" }, exps = new Map();
+    base.forEach(r => pasa(r, g) && exps.set(r.e.clave, r.e));
+    const m = new Map([...geo.ha].map(([nombre, ha]) => [nombre, { nombre, ha, n: 0, haP: 0, haZ: 0 }]));
+    const de = n => m.get(n) || m.set(n, { nombre: n, ha: 0, n: 0, haP: 0, haZ: 0 }).get(n);
+    const vP = new Set(), vZ = new Set();
+    exps.forEach(e => {
+      const c = geo.porExp.get(e.clave);
+      if (c && c !== SIN_UBIC) de(c).n++;
+      e.proyectos.forEach(p => { const k = geo.porFeat.get(p.id); if (k && !vP.has(gk(p))) { vP.add(gk(p)); de(k).haP += p.ha; } });
+      e.zonas.forEach(z => { const k = geo.porFeat.get(z.id); if (k && !vZ.has(gk(z))) { vZ.add(gk(z)); de(k).haZ += z.ha; } });
+    });
+    return { exps, filas: [...m.values()].map(x => ({ ...x, pP: x.ha ? 100 * x.haP / x.ha : 0, pZ: x.ha ? 100 * x.haZ / x.ha : 0 })) };
+  }, [base, f, geo]);
+
+  const tray = useMemo(() => {
+    const vistos = new Set(), fam = [];
+    kp.exps.forEach(e => {
+      const k = [e, ...e.relacionados].map(x => x.clave).sort()[0];
+      if (vistos.has(k)) return;
+      vistos.add(k);
+      fam.push({ k, e: [e, ...e.relacionados].find(x => x.enMapa) || e, et: [...new Set(historialDe(e).flatMap(h => h.et))].sort(), n: e.relacionados.length + 1 });
+    });
+    const m = new Map();
+    fam.forEach(x => { const t = etiquetaEtapas(x.et); m.set(t, { k: t, etiqueta: t, valor: (m.get(t)?.valor || 0) + 1 }); });
+    return {
+      total: fam.length, vinculados: fam.filter(x => x.n > 1).length,
+      dist: [...m.values()].sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es")),
+      lista: fam.filter(x => x.et.length > 1 || x.n > 1).sort((a, b) => b.et.length - a.et.length || b.n - a.n),
+    };
+  }, [kp]);
+
+  const valorCuenca = x => indic === "n" ? x.n : indic === "proy" ? x.pP : x.pZ;
+  const fmtIndic = v => indic === "n" ? nf(v, 0) : pct(v);
+  const maxCuenca = Math.max(1e-9, ...(cuencaStats?.filas || []).map(valorCuenca));
+  const filaPorNombre = useMemo(() => new Map((cuencaStats?.filas || []).map(x => [x.nombre, x])), [cuencaStats]);
+  const ranking = (cuencaStats?.filas || []).filter(x => valorCuenca(x) > 0).sort((a, b) => valorCuenca(b) - valorCuenca(a))
+    .map(x => ({ k: x.nombre, etiqueta: x.nombre, valor: valorCuenca(x), texto: fmtIndic(valorCuenca(x)) }));
+  const puntos = useMemo(() => trazo && cuencaStats ? [...cuencaStats.exps.keys()].map(k => geo.puntos.get(k)).filter(Boolean).map(trazo.proj) : [], [trazo, cuencaStats, geo]);
+  const hc = hoverCuenca && filaPorNombre.get(hoverCuenca);
+
+  function onMes(k) { setF(g => g.desde === k && g.hasta === k ? { ...g, desde: "", hasta: "" } : { ...g, desde: k, hasta: k }); }
+
+  function exportar() {
+    const wb = XLSX.utils.book_new();
+    const filas = R.map(r => ({ "Fecha de elevación": r.rg.fecha, Expediente: r.rg.expte, Proyecto: r.rg.proyecto, Distrito: r.rg.distrito, Solicitud: r.rg.solicitud, "Tipología": r.rg.tipologia, Etapa: r.et.join(", "), Cuenca: r.cu }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas), "Elevaciones");
+    const tot = op.meses.map(() => 0), idx = new Map(op.meses.map((m, i) => [m, i]));
+    R.forEach(r => { if (r.mes) tot[idx.get(r.mes)]++; });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(op.meses.map((m, i) => ({ Mes: nombreMes(m, true), Elevaciones: tot[i] }))), "Por mes");
+    if (cuencaStats) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cuencaStats.filas.map(x => ({
+      Cuenca: x.nombre, Expedientes: x.n, "Sup. proyectos (ha)": +x.haP.toFixed(2), "Sup. zonificación (ha)": +x.haZ.toFixed(2),
+      "Sup. cuenca (ha)": +x.ha.toFixed(0), "Proyectos / cuenca (%)": +x.pP.toFixed(4), "Zonificación / cuenca (%)": +x.pZ.toFixed(4),
+    }))), "Por cuenca");
+    XLSX.writeFile(wb, "estadisticas_factibilidades.xlsx");
+  }
+
+  const ctl = "rounded-xl border border-[#333333] bg-[#1c1c1c] px-2 py-1.5 text-sm max-w-[13rem]";
+  const selector = (k, ph, opciones) => (
+    <select value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} className={ctl + (f[k] ? " border-[#e08a4b]" : "")} aria-label={ph}>
+      <option value="">{ph}</option>
+      {opciones.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+    </select>
+  );
+  const tog = (activo, texto, onClick) => <button onClick={onClick} aria-pressed={activo} className={"rounded-full px-3 py-1 text-xs font-medium border " + (activo ? "bg-[#e08a4b] text-black border-[#e08a4b]" : "bg-[#1c1c1c] border-[#333333]")}>{texto}</button>;
+  const kpis = [["Elevaciones", nf(R.length, 0)], ["Expedientes", nf(kp.exps.size, 0)], ["Superficie de proyectos", nf(kp.haP, 0) + " ha"], ["Superficie zonificada", nf(kp.haZ, 0) + " ha"]];
+
+  if (!base.length) return <p className="p-6 text-sm text-[#9a9a9a]">Todavía no hay datos de la planilla para calcular estadísticas.</p>;
+
+  return (
+    <div className="space-y-2 pb-4">
+      <div className="sticky top-0 z-[5] rounded-2xl border border-[#262626] bg-[#141414] p-3 flex flex-wrap items-center gap-2">
+        {selector("distrito", "Distrito: todos", op.distrito)}
+        <select value={f.etapa} onChange={e => setF({ ...f, etapa: e.target.value })} className={ctl + (f.etapa ? " border-[#e08a4b]" : "")} aria-label="Etapa">
+          <option value="">Etapa: todas</option><option value="1">Etapa 1</option><option value="2">Etapa 2</option><option value="3">Etapa 3</option>
+        </select>
+        {selector("tipologia", "Tipología: todas", op.tipologia)}
+        {selector("solicitud", "Solicitud: todas", op.solicitud)}
+        {geo.hay && selector("cuenca", "Cuenca: todas", op.cuenca)}
+        {selector("desde", "Desde: inicio", op.meses.map(m => [m, nombreMes(m, true)]))}
+        {selector("hasta", "Hasta: último mes", op.meses.map(m => [m, nombreMes(m, true)]))}
+        {hayFiltro && <button onClick={() => setF(FILTROS0)} className="rounded-full px-3 py-1.5 text-sm border border-[#e08a4b] text-[#e08a4b]">Limpiar filtros</button>}
+        <button onClick={exportar} className="ml-auto rounded-full px-4 py-1.5 text-sm font-medium bg-[#e08a4b] text-black">Exportar a Excel</button>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        {kpis.map(([t, v]) => (
+          <div key={t} className="rounded-2xl border border-[#262626] bg-[#161616] px-4 py-3">
+            <p className="text-2xl font-bold tracking-tight">{v}</p><p className="text-xs text-[#9a9a9a]">{t}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid lg:grid-cols-3 gap-2">
+        <Tarjeta titulo="Elevaciones por mes" className="lg:col-span-2"
+          acciones={<div className="flex gap-1">{tog(!modo.porEtapa, "Total", () => setModo({ ...modo, porEtapa: false }))}{tog(modo.porEtapa, "Por etapa", () => setModo({ ...modo, porEtapa: true }))}<span className="w-1"></span>{tog(!modo.acum, "Mensual", () => setModo({ ...modo, acum: false }))}{tog(modo.acum, "Acumulado", () => setModo({ ...modo, acum: true }))}</div>}
+          nota={(serie.sinFecha ? `${serie.sinFecha} elevaciones sin fecha válida no figuran en este gráfico. ` : "") + "Clic en un mes para filtrar por ese período."}>
+          <p className="h-5 text-xs text-[#cfcfcf]">{hoverMes != null ? nombreMes(op.meses[hoverMes], true) + ": " + serie.series.map(s => s.nombre + " " + s.valores[hoverMes]).join(" · ") : "Pasá el mouse sobre un mes para ver el detalle."}</p>
+          <GraficoTiempo meses={op.meses} series={serie.series} tipo={modo.porEtapa ? "lineas" : "barras"} rango={f} onMes={onMes} hover={hoverMes} setHover={setHoverMes} />
+        </Tarjeta>
+        <Tarjeta titulo="Elevaciones por etapa" nota="Una elevación que comprende más de una etapa suma en cada una. Clic para filtrar.">
+          <Barras items={porEtapa} sel={f.etapa} onClick={k => alternar("etapa", k)} colorDe={x => COLOR_ETAPA[x.k]} />
+        </Tarjeta>
+      </div>
+
+      <div className="grid lg:grid-cols-3 gap-2">
+        <Tarjeta titulo="Expedientes por tipología" nota="Clic para filtrar.">
+          {hayTipologia ? <Barras items={porTipologia} sel={f.tipologia} onClick={k => alternar("tipologia", k)} />
+            : <p className="text-sm text-[#9a9a9a] py-6 text-center">No se encontró la columna de tipología en la planilla.</p>}
+        </Tarjeta>
+        <Tarjeta titulo="Expedientes por tipo de solicitud" nota="Un expediente figura en cada tipo en el que tenga alguna elevación. Clic para filtrar.">
+          <Barras items={porSolicitud} sel={f.solicitud} onClick={k => alternar("solicitud", k)} color="#5b9bd5" />
+        </Tarjeta>
+        <Tarjeta titulo="Etapas alcanzadas por proyecto" nota={`${tray.total} proyectos; ${tray.vinculados} con más de un expediente vinculado (mismo polígono).`}>
+          <Barras items={tray.dist} color="#8fd18f" />
+        </Tarjeta>
+      </div>
+
+      <div className="rounded-2xl border border-[#262626] bg-[#141414] p-3 flex flex-wrap items-center gap-2">
+        <h3 className="text-base font-semibold text-[#e08a4b] mr-auto">Cuencas</h3>
+        <span className="text-xs text-[#9a9a9a]">Indicador:</span>
+        {tog(indic === "n", "Expedientes", () => setIndic("n"))}
+        {tog(indic === "proy", "Proyectos / cuenca (%)", () => setIndic("proy"))}
+        {tog(indic === "zona", "Zonificación / cuenca (%)", () => setIndic("zona"))}
+      </div>
+      {!geo.hay || !trazo ? <p className="rounded-2xl border border-[#262626] bg-[#161616] p-4 text-sm text-[#9a9a9a]">La capa de cuencas no está disponible.</p> : (
+        <div className="grid lg:grid-cols-2 gap-2">
+          <Tarjeta titulo="Mapa de cuencas" nota="Clic en una cuenca para filtrar. Los puntos amarillos son los expedientes con ubicación.">
+            <p className="min-h-[2.5rem] text-xs text-[#cfcfcf]">{hc ? <><b className="text-white">{hc.nombre}</b> · {hc.n} expedientes · Proyectos {nf(hc.haP, 1)} ha ({pct(hc.pP)}) · Zonificación {nf(hc.haZ, 1)} ha ({pct(hc.pZ)}) · Cuenca {nf(hc.ha, 0)} ha</> : "Pasá el mouse sobre una cuenca para ver el detalle."}</p>
+            <MapaCuencas trazo={trazo} valor={n => { const x = filaPorNombre.get(n); return x ? valorCuenca(x) : 0; }} max={maxCuenca} fmt={fmtIndic}
+              sel={f.cuenca} onClick={n => alternar("cuenca", n)} onHover={setHoverCuenca} puntos={puntos} />
+          </Tarjeta>
+          <Tarjeta titulo={"Ranking por cuenca · " + (indic === "n" ? "expedientes" : indic === "proy" ? "proyectos / cuenca" : "zonificación / cuenca")}
+            nota={indic === "n" ? "Clic para filtrar." : "Cociente entre la superficie de los polígonos y la superficie de la cuenca. Clic para filtrar."}>
+            <div className="max-h-[480px] overflow-auto pr-1"><Barras items={ranking} sel={f.cuenca} onClick={k => alternar("cuenca", k)} /></div>
+          </Tarjeta>
+        </div>
+      )}
+
+      <div className="grid lg:grid-cols-2 gap-2">
+        {cuencaStats && (
+          <section className="rounded-2xl border border-[#262626] bg-[#161616] p-4 min-w-0">
+            <details>
+              <summary className="cursor-pointer text-base font-semibold text-[#e08a4b]">Detalle por cuenca (superficies)</summary>
+              <div className="mt-2 overflow-auto max-h-80">
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-[#1f1f1f] text-left text-[#e08a4b]"><tr>{["Cuenca", "Exptes.", "Proyectos (ha)", "Zonif. (ha)", "Cuenca (ha)", "Proy./cuenca", "Zonif./cuenca"].map(h => <th key={h} className="px-2 py-1.5 font-semibold whitespace-nowrap">{h}</th>)}</tr></thead>
+                  <tbody>
+                    {[...cuencaStats.filas].sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, "es")).map(x => (
+                      <tr key={x.nombre} className="border-t border-[#262626]">
+                        <td className="px-2 py-1">{x.nombre}</td><td className="px-2 py-1">{x.n}</td><td className="px-2 py-1">{nf(x.haP, 1)}</td><td className="px-2 py-1">{nf(x.haZ, 1)}</td>
+                        <td className="px-2 py-1">{nf(x.ha, 0)}</td><td className="px-2 py-1">{pct(x.pP)}</td><td className="px-2 py-1">{pct(x.pZ)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </section>
+        )}
+        <section className="rounded-2xl border border-[#262626] bg-[#161616] p-4 min-w-0">
+          <h3 className="text-base font-semibold text-[#e08a4b] mb-1">Proyectos con más de una etapa o expedientes vinculados</h3>
+          {tray.lista.length === 0 ? <p className="text-sm text-[#9a9a9a] py-4">Sin casos con estos filtros.</p> : (
+            <ul className="divide-y divide-[#262626] max-h-80 overflow-auto">
+              {tray.lista.map(x => (
+                <li key={x.k} className="py-1.5 flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm truncate" title={x.e.nombre}>{x.e.nombre}</p>
+                    <p className="text-xs text-[#9a9a9a]">{etiquetaEtapas(x.et)} · {x.n} {x.n === 1 ? "expediente" : "expedientes"}</p>
+                  </div>
+                  <button disabled={!x.e.enMapa} onClick={() => onVer(x.e.clave)} className="shrink-0 rounded-full border border-[#e08a4b] text-[#e08a4b] px-3 py-0.5 text-xs disabled:opacity-40">Ver en el mapa</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <p className="px-2 text-[11px] text-[#9a9a9a] leading-relaxed">
+        Elevaciones: filas de la planilla. Expedientes: cantidad de expedientes distintos. Cada cuenca se asigna según el centro del polígono, y las superficies son aproximadas;
+        los polígonos idénticos de expedientes vinculados se cuentan una sola vez, por lo que la superficie puede diferir de la del indicador de la pestaña Mapa. Solo incluye expedientes con fila en la planilla.
+      </p>
+    </div>
+  );
+}
+
 /* ===================== Aplicación ===================== */
 function App() {
   const [datos, setDatos] = useState({ registros: [], proyectos: [], zonas: [] });
@@ -638,6 +1113,7 @@ function App() {
   const [capas, setCapas] = useState({ proyectos: true, inmuebles: true, departamentos: true, cuencas: false });
   const [orden, setOrden] = useState(null);
   const [notaExp, setNotaExp] = useState(false);
+  const [vista, setVista] = useState("mapa");
   const [info, setInfo] = useState(true);   // se abre solo al cargar el visor
   const [sel, setSel] = useState(null), [foco, setFoco] = useState(null);
   const [midiendo, setMidiendo] = useState(false), [tabla, setTabla] = useState(true), [panel, setPanel] = useState(window.innerWidth >= 768);
@@ -746,6 +1222,9 @@ function App() {
           <p className="text-sm text-[#e08a4b] font-medium">{CONFIG.subtitulo}</p>
           {CONFIG.nota && <p className="text-xs text-[#9a9a9a] mt-0.5">{CONFIG.nota}</p>}
         </div>
+        <div role="tablist" className="flex rounded-full bg-[#1c1c1c] border border-[#333333] p-0.5">
+          {[["mapa", "Mapa"], ["stats", "Estadísticas"]].map(([k, t]) => <button key={k} role="tab" aria-selected={vista === k} onClick={() => setVista(k)} className={"rounded-full px-4 py-1 text-sm font-medium " + (vista === k ? "bg-[#e08a4b] text-black" : "text-[#cfcfcf]")}>{t}</button>)}
+        </div>
         <span className="flex items-center gap-2 text-xs"><span className={"h-2 w-2 rounded-full " + punto}></span>{textoEstado}{estado.hora && " · " + estado.hora.toLocaleTimeString("es-AR")}</span>
         <button onClick={() => setInfo(true)} aria-label="Alcance y uso" title="Alcance y uso" className="h-8 w-8 rounded-full border border-[#e08a4b] text-[#e08a4b] font-serif italic font-bold">i</button>
         <button onClick={cargar} disabled={estado.cargando} className={boton + " bg-[#e08a4b] text-black disabled:opacity-50"}>Actualizar datos</button>
@@ -760,7 +1239,7 @@ function App() {
       {estado.origen === "demo" && <p className="bg-red-900/60 text-red-100 text-sm px-4 py-1">No se pudieron cargar tus fuentes. Lo que ves es un ejemplo ficticio.</p>}
       {estado.avisos.length > 0 && <p className="bg-amber-500/15 text-amber-200 text-xs px-4 py-1">{estado.avisos.join(" ")}</p>}
 
-      <div className="flex-1 flex gap-2 min-h-0 relative">
+      <div className={"flex-1 gap-2 min-h-0 relative " + (vista === "mapa" ? "flex" : "hidden")}>
         {panel && (
           <nav className="w-64 shrink-0 bg-[#141414] border border-[#262626] rounded-2xl p-3 space-y-3 overflow-auto max-md:absolute max-md:z-[1050] max-md:top-0 max-md:bottom-0 max-md:shadow-xl">
             <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Expediente, proyecto, titular, partida…" aria-label="Buscar" className="w-full rounded-xl border-2 border-[#e08a4b] bg-[#f3f3f3] text-[#161616] placeholder-[#666666] px-3 py-2 text-sm font-medium" />
@@ -879,6 +1358,10 @@ function App() {
             )}
           </section>
         </main>
+      </div>
+      <div className={vista === "stats" ? "flex-1 min-h-0 overflow-auto" : "hidden"}>
+        <Estadisticas expedientes={expedientes} cuencas={refs.cuencas} hayTipologia={datos.registros.some(r => r.hayColumnaTipologia)}
+          onVer={clave => { setVista("mapa"); setTimeout(() => seleccionar(clave, true), 250); }} />
       </div>
     </div>
   );
