@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Factibilidades hídricas emitidas · DPP</title>
+<title>Factibilidades hídricas elevadas · DPP</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://cdn.tailwindcss.com/3.4.16"></script>
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
@@ -39,8 +39,9 @@
    CONFIG  —  LO ÚNICO QUE NECESITÁS TOCAR
    ===================================================================== */
 const CONFIG = {
-  titulo: "Factibilidades hídricas emitidas · Etapas 1, 2 y 3",
+  titulo: "Factibilidades hídricas elevadas · Etapas 1, 2 y 3",
   subtitulo: "Dirección Provincial de Planificación",
+  nota: "El registro y el mapeo de este visor comienzan en septiembre de 2025.",
 
   urls: {
     // Google Sheets: Archivo > Compartir > Publicar en la web > CSV. Pegá el link acá.
@@ -135,7 +136,7 @@ function fechaNum(v) {
 }
 // Columnas de la tabla: [título, valor por el que se ordena, texto que se muestra]
 const COLUMNAS_TABLA = [
-  ["Fecha de emisión", e => fechaNum(e.ultimo.fecha), e => e.ultimo.fecha],
+  ["Fecha de elevación", e => fechaNum(e.ultimo.fecha), e => e.ultimo.fecha],
   ["Expediente", e => e.expte],
   ["Proyecto", e => e.nombre],
   ["Distrito", e => e.distrito],
@@ -343,7 +344,7 @@ function Alcance({ onClose }) {
   const secciones = [
     ["Naturaleza de la herramienta", "Este visualizador es un instrumento interno de consulta y seguimiento. No constituye un registro oficial de la Provincia de Santa Fe, ni un acto administrativo, certificado, constancia o notificación."],
     ["Destinatarios y uso permitido", "Su uso se restringe al seguimiento interno por parte de las reparticiones que intervienen en el circuito administrativo de las factibilidades técnicas dentro del organismo. No está destinado a terceros ni al público en general, y no se autoriza su difusión o reproducción fuera de ese ámbito."],
-    ["Alcance de la información", "Las factibilidades que se muestran como emitidas desde la Dirección Provincial de Planificación son elevadas a la superioridad, que puede no prestar conformidad. Su inclusión no implica aprobación definitiva ni genera derechos a favor de titulares o terceros."],
+    ["Alcance de la información", "Las factibilidades que se muestran son los proyectos de aprobación elevados por la Dirección Provincial de Planificación a la superioridad. La emisión formal del acto administrativo corresponde a la superioridad, y la conformidad, aunque habitual, no está garantizada. Su inclusión no implica aprobación definitiva ni genera derechos a favor de titulares o terceros."],
     ["Valor de los datos", "La información proviene de una planilla de trabajo y de capas geográficas de elaboración propia, que pueden contener errores, omisiones o demoras de actualización. Las geometrías y superficies son aproximadas y no reemplazan a la mensura, al catastro ni a la zonificación que conste en el acto administrativo. Ante cualquier diferencia, prevalece lo que obra en el expediente."],
     ["Confidencialidad", "Quien acceda debe usar la información solo para los fines indicados y resguardar los datos de personas e inmuebles conforme a la normativa vigente en materia de protección de datos personales."],
     ["Cómo usarlo", "Buscá por expediente, proyecto, titular o partida, o filtrá por distrito y etapa. Hacé clic en un polígono o en una fila de la tabla para abrir su ficha. Desde el mapa podés cambiar el fondo, activar capas y medir distancias y áreas. Los títulos de la tabla permiten ordenar. \"Actualizar datos\" vuelve a leer las fuentes."],
@@ -377,7 +378,7 @@ function NotaExpedientes({ sin, total, onClose }) {
         </div>
         <p className="text-sm text-[#c9c9c9] leading-relaxed mb-3">Actualmente, <b className="text-white">{sin}</b> de los <b className="text-white">{total}</b> expedientes no tienen polígono en el mapa.</p>
         <p className="text-sm text-[#c9c9c9] leading-relaxed mb-3">En esos casos se cuenta con el acto administrativo que emitió la aprobación de la etapa correspondiente, pero la documentación de aquel momento no incluía el esquema de ubicación del emprendimiento y, por lo tanto, no pudo representarse en el mapa. Los expedientes asociados se encuentran archivados.</p>
-        <p className="text-sm text-[#c9c9c9] leading-relaxed">Siguen figurando en la tabla y en los indicadores como emitidos. Si se logra recuperar su ubicación, se incorporarán al mapa. Podés listarlos con el filtro <b className="text-white">Ubicación → Sin ubicación en el mapa</b>.</p>
+        <p className="text-sm text-[#c9c9c9] leading-relaxed">Siguen figurando en la tabla y en los indicadores como elevados. Si se logra recuperar su ubicación, se incorporarán al mapa. Podés listarlos con el filtro <b className="text-white">Ubicación → Sin ubicación en el mapa</b>.</p>
       </div>
     </div>
   );
@@ -557,7 +558,7 @@ function Mapa({ visibles, capas, refs, seleccion, foco, midiendo, onSelect, api 
 }
 
 /* ===================== Ficha técnica ===================== */
-const ETIQUETAS = { fecha: "Fecha de emisión", solicitud: "Solicitud", estado: "Estado", etapa: "Etapa de la solicitud", resolucion: "Resolución", etapa736: "Etapa s/Res. 736/16", etapa439: "Etapa s/Res. 439/26", distrito: "Distrito", titular: "Titular", superficie: "Superficie (planilla)", partida: "Partida inmobiliaria", autorizacion: "Requiere autorización previa", observacion: "Observaciones" };
+const ETIQUETAS = { fecha: "Fecha de elevación", solicitud: "Solicitud", estado: "Estado", etapa: "Etapa de la solicitud", resolucion: "Resolución", etapa736: "Etapa s/Res. 736/16", etapa439: "Etapa s/Res. 439/26", distrito: "Distrito", titular: "Titular", superficie: "Superficie (planilla)", partida: "Partida inmobiliaria", autorizacion: "Requiere autorización previa", observacion: "Observaciones" };
 
 function Dato({ t, v }) {
   if (vacio(v)) return null;
@@ -611,7 +612,7 @@ function Ficha({ e, onClose, onZoom }) {
                     <div key={j} className={historial.length > 1 ? "rounded-md bg-[#222222] border border-[#2e2e2e] p-2" : ""}>
                       {historial.length > 1 && (
                         <p className="text-xs font-semibold text-[#f0a56a]">
-                          {et.length ? "Etapa " + et.join(" y ") : "Sin etapa"}{rg.fecha && " · emitida " + rg.fecha}<span className="block font-normal text-[#b5b5b5] break-all">Expte. {rg.expte}</span>
+                          {et.length ? "Etapa " + et.join(" y ") : "Sin etapa"}{rg.fecha && " · elevada " + rg.fecha}<span className="block font-normal text-[#b5b5b5] break-all">Expte. {rg.expte}</span>
                         </p>
                       )}
                       {!vacio(rg.observacion) && <p className="text-sm whitespace-pre-line break-words">{rg.observacion}</p>}
@@ -743,6 +744,7 @@ function App() {
         <div className="mr-auto py-1">
           <h1 className="text-xl md:text-2xl font-bold tracking-tight leading-tight">{CONFIG.titulo}</h1>
           <p className="text-sm text-[#e08a4b] font-medium">{CONFIG.subtitulo}</p>
+          {CONFIG.nota && <p className="text-xs text-[#9a9a9a] mt-0.5">{CONFIG.nota}</p>}
         </div>
         <span className="flex items-center gap-2 text-xs"><span className={"h-2 w-2 rounded-full " + punto}></span>{textoEstado}{estado.hora && " · " + estado.hora.toLocaleTimeString("es-AR")}</span>
         <button onClick={() => setInfo(true)} aria-label="Alcance y uso" title="Alcance y uso" className="h-8 w-8 rounded-full border border-[#e08a4b] text-[#e08a4b] font-serif italic font-bold">i</button>
