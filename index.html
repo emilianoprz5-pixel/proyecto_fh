@@ -43,6 +43,21 @@ const CONFIG = {
   subtitulo: "Dirección Provincial de Planificación",
   nota: "El registro y el mapeo de este visor comienzan en septiembre de 2025.",
 
+  // Marco normativo (botón del encabezado). "archivo" es la ruta dentro del repo o un link completo
+  // (por ejemplo, al Boletín Oficial). Para sumar una norma, agregá un bloque más a esta lista.
+  normativa: [
+    { tipo: "Ley", nombre: "Ley 11.730", titulo: "Áreas de riesgo hídrico", estado: "Vigente", archivo: "normativa/Ley_11730_Areas_de_riesgo.pdf",
+      descripcion: "Marco normativo principal: regula el uso y las condiciones de las áreas de riesgo (inundables) definidas en la Provincia de Santa Fe. Define las Áreas I, II y III." },
+    { tipo: "Ley", nombre: "Ley 13.246", titulo: "Cuenca del Arroyo Ludueña", estado: "Vigente", archivo: "normativa/Ley_13246_Cuenca_Arroyo_Luduena.pdf",
+      descripcion: "Complementa el análisis y la evaluación de los proyectos ubicados en la cuenca del Arroyo Ludueña, dada la sensibilidad de su sistema hidrológico." },
+    { tipo: "Decreto", nombre: "Decreto 4841/12", titulo: "Reglamentario de la Ley 13.246", estado: "Vigente", archivo: "normativa/Decreto_4841_2012_Reglamentario_Ley_13246.pdf",
+      descripcion: "Aprueba el texto reglamentario de la Ley 13.246 (28/12/2012) a los efectos de determinar los límites para la creación del Comité de Cuenca del Arroyo Ludueña." },
+    { tipo: "Resolución", nombre: "Resolución 439/26", titulo: "Estudios de factibilidad hídrica (MOP)", estado: "Vigente", archivo: "normativa/Resolucion_439_2026.pdf",
+      descripcion: "Resolución vigente (5/6/2026). Reemplaza a la Resolución 736/16 y establece el procedimiento por etapas, íntegramente digital, para solicitar la factibilidad hídrica." },
+    { tipo: "Resolución", nombre: "Resolución 736/16", titulo: "Loteos: certificados de estudios de impacto hídrico (MIyT)", estado: "Derogada por Res. 439/26", archivo: "normativa/Resolucion_736_2016.pdf",
+      descripcion: "Antigua resolución que regulaba los proyectos con cambio de uso del suelo (loteos, conjuntos inmobiliarios y otros emprendimientos). Se conserva como antecedente." },
+  ],
+
   urls: {
     // Google Sheets: Archivo > Compartir > Publicar en la web > CSV. Pegá el link acá.
     planilla: "https://docs.google.com/spreadsheets/d/e/2PACX-1vQjyIJbknckVpv4rO-NBGe-yd0yubONcWzO3lpCjDjVTFE8FfMFs3TqN2M8xs7voztZt8FyqOx2EyA2/pub?gid=0&single=true&output=csv",
@@ -361,6 +376,44 @@ function Alcance({ onClose }) {
           <button autoFocus onClick={onClose} aria-label="Cerrar" className="text-2xl leading-none">×</button>
         </div>
         {secciones.map(([t, x]) => <div key={t} className="mb-3"><h3 className="text-sm font-semibold">{t}</h3><p className="text-sm text-[#c9c9c9] leading-relaxed">{x}</p></div>)}
+      </div>
+    </div>
+  );
+}
+
+/* ===================== Marco normativo ===================== */
+function Normativa({ onClose }) {
+  useEffect(() => {
+    const esc = ev => ev.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  const btn = "rounded-full px-4 py-1 text-sm font-medium";
+  return (
+    <div className="fixed inset-0 z-[2000] bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Marco normativo" onClick={ev => ev.stopPropagation()} className="w-full max-w-2xl max-h-full overflow-auto rounded-2xl border border-[#333333] bg-[#161616] p-5">
+        <div className="flex items-start gap-3 mb-1">
+          <h2 className="flex-1 text-lg font-bold text-[#e08a4b]">Marco normativo</h2>
+          <button autoFocus onClick={onClose} aria-label="Cerrar" className="text-2xl leading-none">×</button>
+        </div>
+        <p className="text-sm text-[#9a9a9a] mb-3">Normas que rigen el análisis de las factibilidades hídricas. Los documentos se abren en una pestaña nueva.</p>
+        <ul className="space-y-2">
+          {CONFIG.normativa.map(n => (
+            <li key={n.nombre} className="rounded-xl border border-[#262626] bg-[#1c1c1c] p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] uppercase tracking-wide text-[#9a9a9a]">{n.tipo}</span>
+                <h3 className="font-semibold">{n.nombre}</h3>
+                <span className={"text-xs rounded-full px-2 py-0.5 border " + (n.estado === "Vigente" ? "border-[#8fd18f] text-[#8fd18f]" : "border-[#9a9a9a] text-[#b5b5b5]")}>{n.estado}</span>
+              </div>
+              <p className="text-sm text-[#f0a56a]">{n.titulo}</p>
+              <p className="text-sm text-[#c9c9c9] leading-relaxed mt-1">{n.descripcion}</p>
+              <div className="mt-2 flex gap-2">
+                <a href={n.archivo} target="_blank" rel="noopener noreferrer" className={btn + " bg-[#e08a4b] text-black"}>Ver</a>
+                <a href={n.archivo} download className={btn + " border border-[#333333] text-[#e6e6e6] hover:border-[#e08a4b]"}>Descargar</a>
+              </div>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );
@@ -1076,6 +1129,7 @@ function App() {
   const [orden, setOrden] = useState(null);
   const [notaExp, setNotaExp] = useState(false);
   const [vista, setVista] = useState("mapa");
+  const [norma, setNorma] = useState(false);
   const [info, setInfo] = useState(true);   // se abre solo al cargar el visor
   const [sel, setSel] = useState(null), [foco, setFoco] = useState(null);
   const [midiendo, setMidiendo] = useState(false), [tabla, setTabla] = useState(true), [panel, setPanel] = useState(window.innerWidth >= 768);
@@ -1188,6 +1242,7 @@ function App() {
           {[["mapa", "Mapa"], ["stats", "Estadísticas"]].map(([k, t]) => <button key={k} role="tab" aria-selected={vista === k} onClick={() => setVista(k)} className={"rounded-full px-6 py-1.5 text-base font-bold tracking-wide transition-colors " + (vista === k ? "bg-[#e08a4b] text-black" : "text-white hover:bg-[#2a2a2a]")}>{k === "mapa" ? "🗺️ " : "📊 "}{t}</button>)}
         </div>
         <span className="flex items-center gap-2 text-xs"><span className={"h-2 w-2 rounded-full " + punto}></span>{textoEstado}{estado.hora && " · " + estado.hora.toLocaleTimeString("es-AR")}</span>
+        <button onClick={() => setNorma(true)} className="rounded-full border border-[#e08a4b] text-[#e08a4b] px-4 py-1.5 text-sm font-medium hover:bg-[#e08a4b] hover:text-black">Marco normativo</button>
         <button onClick={() => setInfo(true)} aria-label="Alcance y uso" title="Alcance y uso" className="h-8 w-8 rounded-full border border-[#e08a4b] text-[#e08a4b] font-serif italic font-bold">i</button>
         <button onClick={cargar} disabled={estado.cargando} className={boton + " bg-[#e08a4b] text-black disabled:opacity-50"}>Actualizar datos</button>
         <label className="cursor-pointer text-xs text-slate-300 underline">
@@ -1196,6 +1251,7 @@ function App() {
         </label>
       </header>
       {info && <Alcance onClose={() => setInfo(false)} />}
+      {norma && <Normativa onClose={() => setNorma(false)} />}
       {notaExp && <NotaExpedientes sin={expedientes.filter(e => !e.enMapa).length} total={expedientes.length} onClose={() => setNotaExp(false)} />}
 
       {estado.origen === "demo" && <p className="bg-red-900/60 text-red-100 text-sm px-4 py-1">No se pudieron cargar tus fuentes. Lo que ves es un ejemplo ficticio.</p>}
